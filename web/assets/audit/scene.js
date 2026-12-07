@@ -3,7 +3,7 @@
 // Work items travel the path; after an AI check the share needing review leaves to a person.
 // The canvas is decoration (aria-hidden): the step list under it is the accessible content.
 // Step text is set with textContent only.
-import { describeScene, layoutFor } from './layout.js';
+import { describeScene, layoutFor, NARROW_PX } from './layout.js';
 
 const COLOURS = { rules: 0x8CC8FF, ai: 0xFFC65C, person: 0xFF9FBF, verify: 0xB8C4D4 };
 const PALE = 0xC9D4E6;
@@ -52,12 +52,44 @@ function hash(i, k) {
   return s - Math.floor(s);
 }
 
+let uid = 0;
+
+// The scene is laid out for the width of its container: below NARROW_PX the steps wrap sooner
+// (layout.js). When the container crosses that width the scene is built again, keeping the mode and
+// the open panel.
 export function mountScene(container, map, opts) {
+  const o = Object.assign({}, opts);
+  const isNarrow = () => (container.clientWidth || window.innerWidth) < NARROW_PX;
+  let narrow = isNarrow();
+  let inner = build(container, map, o, narrow);
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    const n = isNarrow();
+    if (!inner || n === narrow) return;
+    narrow = n;
+    const open = inner.openIndex();
+    o.mode = inner.mode();
+    inner.destroy();
+    inner = build(container, map, o, narrow);
+    if (open >= 0) inner.open(open);
+  }) : null;
+  if (ro) ro.observe(container);
+  return {
+    setMode(m) { if (inner) inner.setMode(m); },
+    destroy() {
+      if (ro) ro.disconnect();
+      if (inner) inner.destroy();
+      inner = null;
+    },
+  };
+}
+
+function build(container, map, opts, narrow) {
   const THREE = window.THREE;
   const S = (opts && opts.strings) || {};
   const steps = (map && map.steps) || [];
-  const D = { today: describeScene(map, 'today'), after: describeScene(map, 'after') };
-  const lay = layoutFor(steps.length);
+  const D = { today: describeScene(map, 'today', { narrow }), after: describeScene(map, 'after', { narrow }) };
+  const lay = layoutFor(steps.length, narrow);
+  const rowOf = (i) => (i < lay.perRow ? 0 : 1);
   let mode = opts && opts.mode === 'today' ? 'today' : 'after';
   let morph = mode === 'after' ? 1 : 0;      // 0 = today, 1 = after
   let morphFrom = morph;
@@ -70,6 +102,7 @@ export function mountScene(container, map, opts) {
   const badges = el('div', 'audit-scene-badges');
   badges.setAttribute('aria-hidden', 'true');
   const panel = el('div', 'audit-scene-panel');
+  panel.id = 'audit-scene-panel-' + (++uid);
   panel.setAttribute('aria-live', 'polite');
   panel.hidden = true;
   const pTitle = el('p', 'audit-scene-panel-title');
@@ -83,6 +116,7 @@ export function mountScene(container, map, opts) {
     const b = el('button', null, fmt(S.step_button || '{n}. {title}', { n: i + 1, title: s.title }));
     b.type = 'button';
     b.setAttribute('aria-expanded', 'false');
+    b.setAttribute('aria-controls', panel.id);
     li.appendChild(b);
     keys.appendChild(li);
     return b;
@@ -199,31 +233,38 @@ export function mountScene(container, map, opts) {
 
   // --- camera framing ------------------------------------------------------------------------
   let W = 0, H = 0;
-  const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, maxZ: 0 };
-  // frame the steps (the inlet and outlet of the path may run past the edges)
-  nodes.forEach(({ pos: p }) => {
-    box.minX = Math.min(box.minX, p.x); box.maxX = Math.max(box.maxX, p.x);
-    box.minY = Math.min(box.minY, p.y); box.maxY = Math.max(box.maxY, p.y);
-    box.maxZ = Math.max(box.maxZ, p.z);
-  });
-  if (!nodes.length) Object.assign(box, { minX: -1, maxX: 1, minY: -1, maxY: 1 });
-  box.minX -= 1.1; box.maxX += 1.1; box.maxY += 1.0;
-  box.minY -= reviewMarks.length ? 1.9 : 1.3;  // room for the review branches and the step numbers
-  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
-  const halfW = (box.maxX - box.minX) / 2, halfH = (box.maxY - box.minY) / 2;
+  // frame the steps (the inlet and outlet of the path may run past the edges); the room for the review
+  // branches under the last row is kept only in "after" mode, where they show
+  const reviewOnLastRow = D.after.branches.some((b) => byId[b.fromId] !== undefined && rowOf(byId[b.fromId]) === lay.rows - 1);
+  let cx = 0, cy = 0, halfW = 1, halfH = 1, maxZ = 0;
+  function frameFor(m) {
+    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    maxZ = 0;
+    nodes.forEach(({ pos: p }) => {
+      box.minX = Math.min(box.minX, p.x); box.maxX = Math.max(box.maxX, p.x);
+      box.minY = Math.min(box.minY, p.y); box.maxY = Math.max(box.maxY, p.y);
+      maxZ = Math.max(maxZ, p.z);
+    });
+    if (!nodes.length) Object.assign(box, { minX: -1, maxX: 1, minY: -1, maxY: 1 });
+    box.minX -= 1.1; box.maxX += 1.1; box.maxY += 1.0;
+    box.minY -= m === 'after' && reviewOnLastRow ? 1.9 : 1.3;  // the review branches, the step numbers
+    cx = (box.minX + box.maxX) / 2; cy = (box.minY + box.maxY) / 2;
+    halfW = (box.maxX - box.minX) / 2; halfH = (box.maxY - box.minY) / 2;
+  }
+  frameFor(mode);
 
-  function fit() {
+  function fit(force) {
     const w = stage.clientWidth;
     if (!w) return false;
     // the stage height follows the map's shape, so one row stays low and two rows get room
     const h = Math.round(clamp(w * (halfH / halfW) * 1.05, 180, 480));
-    if (w === W && h === H) return false;
+    if (w === W && h === H && !force) return false;
     W = w; H = h;
     stage.style.height = h + 'px';
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     const tan = Math.tan((camera.fov * Math.PI) / 360);
-    const dist = Math.max(halfH / tan, halfW / (tan * camera.aspect)) * 1.04 + box.maxZ;
+    const dist = Math.max(halfH / tan, halfW / (tan * camera.aspect)) * 1.04 + maxZ;
     camera.position.set(cx, cy + dist * 0.16, dist);
     camera.lookAt(cx, cy, 0);
     camera.updateProjectionMatrix();
@@ -257,32 +298,44 @@ export function mountScene(container, map, opts) {
   function fillPanel() {
     if (open < 0) return;
     pTitle.textContent = steps[open].title || '';
-    pRole.textContent = roleText(open) || '';
+    const kind = (mode === 'after' ? D.after : D.today).nodes[open].kind;
+    pRole.textContent = '';
+    pRole.setAttribute('data-role', kind);
+    const shape = el('span', 'audit-shape');
+    shape.setAttribute('aria-hidden', 'true');
+    pRole.append(shape, document.createTextNode(roleText(open) || ''));
     pReason.textContent = steps[open].reason || '';
     pReason.hidden = !steps[open].reason;
     placePanel();
   }
-  // Above the node, else below, else beside it; kept inside the map view (switch, caption and stage),
-  // so on a phone the panel may use the room above the stage instead of covering the node.
-  const bounds = (container.closest && container.closest('.audit-scene')) || container;
+  // The panel never covers the step it describes. One row: under the row (below the step numbers),
+  // or above it when only that fits on screen. Two rows: the top row's panel goes above the map and the
+  // bottom row's below it, each falling back to the other side when the screen has no room. Its x
+  // follows the node, kept inside the screen (not the stage), so it may overflow the map's box.
   function placePanel() {
     if (open < 0 || !W) return;
-    project(nodes[open].pos, scr);
     const sr = stage.getBoundingClientRect();
-    const br = bounds.getBoundingClientRect();
-    const pw = panel.offsetWidth, ph = panel.offsetHeight, gap = 34;
-    const minX = br.left - sr.left + 8, maxX = Math.max(minX, br.right - sr.left - pw - 8);
-    const minY = br.top - sr.top + 8, maxY = Math.max(minY, br.bottom - sr.top - ph - 8);
-    let x = clamp(scr.x - pw / 2, minX, maxX);
-    let y;
-    if (scr.y - gap - ph >= minY) y = scr.y - gap - ph;
-    else if (scr.y + gap <= maxY) y = scr.y + gap;
-    else {
-      y = clamp(scr.y - ph / 2, minY, maxY);
-      if (scr.x + gap <= maxX) x = scr.x + gap;
-      else if (scr.x - gap - pw >= minX) x = scr.x - gap - pw;
-      else y = minY;
-    }
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = window.innerHeight;
+    const pw = panel.offsetWidth, ph = panel.offsetHeight, m = 8;
+    project(nodes[open].pos, scr);
+    const nx = scr.x;
+    const r = rowOf(open);
+    let top = Infinity, bottom = -Infinity;
+    nodes.forEach((n, i) => {
+      if (rowOf(i) !== r) return;
+      project({ x: n.pos.x, y: n.pos.y + 0.85, z: n.pos.z }, scr);
+      top = Math.min(top, scr.y);
+      project({ x: n.pos.x, y: n.pos.y - 0.95, z: n.pos.z }, scr);
+      bottom = Math.max(bottom, scr.y + (badgeEls[i].offsetHeight || 18));
+    });
+    const below = bottom + m, above = top - m - ph;
+    const fits = (y) => sr.top + y >= m && sr.top + y + ph <= vh - m;
+    const first = lay.rows === 1 || r === lay.rows - 1 ? below : above;
+    const second = first === below ? above : below;
+    const y = fits(first) || !fits(second) ? first : second;
+    const minX = m - sr.left, maxX = Math.max(minX, vw - m - pw - sr.left);
+    const x = clamp(nx - pw / 2, minX, maxX);
     panel.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
   function openPanel(i) {
@@ -369,7 +422,10 @@ export function mountScene(container, map, opts) {
       const target = mode === 'after' ? 1 : 0;
       const f = clamp((clock - morphStart) / MORPH_S, 0, 1);
       morph = morphFrom + (target - morphFrom) * f;
-      if (f >= 1) morphStart = -1;
+      if (f >= 1) {
+        morphStart = -1;
+        if (mode === 'today') { frameFor(mode); fit(true); placePanel(); }
+      }
     }
     applyMorph();
     const e = smooth(morph);
@@ -459,9 +515,16 @@ export function mountScene(container, map, opts) {
       mode = m;
       morphFrom = morph;
       morphStart = clock;
+      if (mode === 'after') {  // room for the branches before they fade in; it goes when they have faded out
+        frameFor(mode);
+        fit(true);
+      }
       fillPanel();
       schedule();
     },
+    mode() { return mode; },
+    openIndex() { return open; },
+    open(i) { if (!dead && i >= 0 && i < steps.length) openPanel(i); },
     destroy() {
       if (dead) return;
       dead = true;

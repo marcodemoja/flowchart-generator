@@ -209,11 +209,11 @@ test('visitor completes an audit on a phone viewport', async () => {
   // "Controllo" shows only the check; "Aiuto dell'AI" only the AI's help; empty lines are left out.
   const terms = async (i) => items.nth(i).locator('dt').allTextContents();
   const value = async (i, term) => items.nth(i).locator(`dt:text-is("${term}") + dd`).textContent();
-  assert.deepEqual(await terms(0), ['Chi se ne occupa', 'Controllo', 'Perché']);
+  assert.deepEqual(await terms(0), ["Con l'AI se ne occupa", 'Controllo', 'Perché']);
   assert.equal(await value(0, 'Controllo'),
     'Le regole software verificano il risultato · Revisione umana dei casi incerti');
-  assert.deepEqual(await terms(1), ['Chi se ne occupa', 'Perché']);
-  assert.deepEqual(await terms(2), ['Chi se ne occupa', "Aiuto dell'AI", 'Perché']);
+  assert.deepEqual(await terms(1), ["Con l'AI se ne occupa", 'Perché']);
+  assert.deepEqual(await terms(2), ["Con l'AI se ne occupa", "Aiuto dell'AI", 'Perché']);
   assert.equal(await value(2, "Aiuto dell'AI"), "L'AI prepara il lavoro");
   assert.equal((await items.nth(2).textContent()).includes('Aiuto:'), false);
   // The figures the hours come from
@@ -562,18 +562,28 @@ test('example map canvas is present on the start page and the today/after switch
   await panel.waitFor();
   assert.equal(await panel.locator('.audit-scene-panel-title').textContent(), 'Leggere la richiesta e copiare i dati');
   assert.equal(await panel.locator('.audit-scene-panel-role').textContent(), 'AI');
-  const [p, s] = [await panel.boundingBox(), await example.boundingBox()];
-  assert.ok(p.x >= s.x && p.y >= s.y && p.x + p.width <= s.x + s.width + 0.5 && p.y + p.height <= s.y + s.height + 0.5,
-    'panel stays inside the map view');
+  assert.equal(await panel.locator('.audit-scene-panel-role').getAttribute('data-role'), 'ai');
+  assert.equal(await key.getAttribute('aria-controls'), await panel.getAttribute('id'));
+  // one row: the panel sits under the row (below the step numbers), inside the screen, not over its node
+  const badges = example.locator('.audit-scene-badge');
+  const p = await panel.boundingBox();
+  const b0 = await badges.nth(0).boundingBox();
+  const b1 = await badges.nth(1).boundingBox();
+  const unit = Math.abs(b1.x - b0.x) / 2.6;
+  const node0 = { x: b0.x + b0.width / 2, y: b0.y - 0.95 * unit };
+  const inside = (pt, r) => pt.x >= r.x && pt.x <= r.x + r.width && pt.y >= r.y && pt.y <= r.y + r.height;
+  assert.ok(!inside(node0, p), 'the panel does not cover its node');
+  for (let i = 0; i < 6; i++) {
+    const b = await badges.nth(i).boundingBox();
+    assert.ok(p.y >= b.y + b.height - 0.5, `panel under step number ${i + 1}`);
+  }
+  assert.ok(p.x >= 0 && p.x + p.width <= DESKTOP.viewport.width, 'panel inside the screen');
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'hidden' });
 
   // a click on a node opens the same panel. Each number badge sits 0.95 units under its node and
   // neighbouring nodes are 2.6 units apart, which gives the node's screen position.
-  const badges = example.locator('.audit-scene-badge');
   const b3 = await badges.nth(3).boundingBox();
-  const b4 = await badges.nth(4).boundingBox();
-  const unit = Math.abs(b4.x - b3.x) / 2.6;
   await page.mouse.click(b3.x + b3.width / 2, b3.y - 0.95 * unit);
   await panel.waitFor();
   assert.equal(await panel.getAttribute('data-step'), 's4');
@@ -597,6 +607,8 @@ test('with reduced motion the canvas is absent and the list is present', async (
   const context = await browser.newContext({ ...PHONE, reducedMotion: 'reduce' });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
+  const threeRequests = [];
+  page.on('request', (r) => { if (/three\.min\.js|\/scene\.js/.test(r.url())) threeRequests.push(r.url()); });
   await mockApi(page);
   await page.goto(`${base}/it/dove-serve-ai/`);
   const example = page.locator('[data-example-scene]');
@@ -611,5 +623,6 @@ test('with reduced motion the canvas is absent and the list is present', async (
   assert.deepEqual(await roles(), ['person', 'person', 'person', 'person', 'person', 'person']);
   assert.equal(await example.locator('svg polygon').count(), 0);
   assert.deepEqual(await legendLabels(example), ['Persona']);
+  assert.deepEqual(threeRequests, [], 'three.js and the scene module are not loaded with reduced motion');
   await context.close();
 });

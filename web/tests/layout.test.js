@@ -104,7 +104,7 @@ test('item count is clamped to 4..24 and is 8 without numbers', async () => {
   assert.equal(none.personShare, 1);
 });
 
-test('same step count gives the same node positions', async () => {
+test('same count and same hint give the same positions', async () => {
   const { describeScene } = await load();
   const pos = (d) => d.nodes.map((n) => [n.x, n.y, n.z]);
   const a = describeScene(MIXED, 'after');
@@ -112,7 +112,14 @@ test('same step count gives the same node positions', async () => {
   assert.deepEqual(pos(a), pos(b));
   assert.deepEqual(describeScene(MIXED, 'today').path, a.path);
   assert.notDeepEqual(pos(describeScene(nSteps(5), 'after')).slice(0, 4), pos(a));
+  const na = describeScene(MIXED, 'after', { narrow: true });
+  assert.deepEqual(pos(na), pos(describeScene(nSteps(4), 'today', { narrow: true })));
+  assert.deepEqual(describeScene(MIXED, 'today', { narrow: true }).path, na.path);
+  assert.notDeepEqual(pos(na), pos(a), 'the narrow hint changes the layout of 4 steps');
+  assert.deepEqual(pos(describeScene(nSteps(9), 'after', { narrow: true })), pos(describeScene(nSteps(9), 'after')));
 });
+
+const rowCount = (nodes) => new Set(nodes.map((node) => Math.round(node.y / 2))).size;
 
 test('twelve steps fit two rows and no two nodes overlap', async () => {
   const { describeScene } = await load();
@@ -120,13 +127,24 @@ test('twelve steps fit two rows and no two nodes overlap', async () => {
     const d = describeScene(nSteps(n), 'after');
     assert.equal(d.nodes.length, n);
     assertNoOverlap(d.nodes);
-    const rows = new Set(d.nodes.map((node) => Math.round(node.y / 2)));
-    assert.ok(rows.size <= (n > 6 ? 2 : 1), `${n} steps use ${rows.size} rows`);
+    assert.ok(rowCount(d.nodes) <= (n > 6 ? 2 : 1), `${n} steps use ${rowCount(d.nodes)} rows`);
   }
   const twelve = describeScene(nSteps(12), 'after').nodes;
   const top = twelve.filter((node) => node.y > 0).length;
   assert.equal(top, 6);
   assert.ok(describeScene(nSteps(6), 'after').nodes.every((node, i, all) => i === 0 || node.x > all[i - 1].x));
+});
+
+test('narrow wraps 4 to 6 steps at 3 per row, never more than two rows, and no two nodes overlap', async () => {
+  const { describeScene } = await load();
+  for (let n = 1; n <= 12; n++) {
+    const d = describeScene(nSteps(n), 'after', { narrow: true });
+    assert.equal(d.nodes.length, n);
+    assertNoOverlap(d.nodes);
+    assert.equal(rowCount(d.nodes), n > 3 ? 2 : 1, `${n} steps, narrow`);
+    const perRow = n <= 3 ? n : n <= 6 ? 3 : Math.ceil(n / 2);
+    assert.equal(d.nodes.filter((node) => node.y > 0 || rowCount(d.nodes) === 1).length, perRow, `${n} steps, top row`);
+  }
 });
 
 test('the path passes through every node in order', async () => {
@@ -155,6 +173,7 @@ test('example-map.json passes the same assertions and has 6 steps', async () => 
     assert.equal(after.itemCount, 13);
     assert.equal(after.personShare, m.numbers.person_cases_share);
     assertNoOverlap(after.nodes);
+    assertNoOverlap(describeScene(m, 'after', { narrow: true }).nodes);
   }
   assert.equal(json.lang, 'it');
   assert.equal(json.en.lang, 'en');

@@ -39,7 +39,7 @@ window.AUDIT_STRINGS = {
   h_build: "Dimensione dell'intervento",
   h_buy_build: "Da acquistare e da costruire",
   h_missing: "Cosa manca",
-  col_role: "Chi se ne occupa",
+  col_role: "Con l'AI se ne occupa",
   col_check: "Controllo",
   col_ai_help: "Aiuto dell'AI",
   col_reason: "Perché",

@@ -1,9 +1,13 @@
 // The 3D map as plain data: node shapes and positions, the path, the branches to a person, the moving
-// items. Pure: no THREE, no DOM. Positions depend only on the number of steps.
+// items. Pure: no THREE, no DOM. Positions depend only on the number of steps and on `narrow` (a scene
+// narrower than NARROW_PX, e.g. a phone): narrow wraps 4-6 steps at 3 per row; 7 or more steps always
+// use two rows of ceil(n/2).
 
 export const SPACING = 2.6;      // between neighbouring nodes in a row
 export const ROW_GAP = 4.2;      // between the two rows
-export const MAX_PER_ROW = 6;
+export const MAX_PER_ROW = 6;   // wide: up to 6 steps on one row
+export const NARROW_PER_ROW = 3; // narrow: 4-6 steps wrap at 3 per row
+export const NARROW_PX = 560;    // a scene narrower than this uses the narrow layout
 const WAVE = 0.35;               // height of the S-curve inside a row
 const DEPTH = 0.5;               // the row bows towards the camera
 const SAMPLES = 6;               // path points per gap between two nodes
@@ -27,12 +31,19 @@ function rowPoint(r, c, perRow, rows) {
 
 const cache = new Map();
 
+// Steps per row and number of rows (two at most) for `count` steps.
+export function rowsFor(count, narrow) {
+  if (count > MAX_PER_ROW) return { rows: 2, perRow: Math.ceil(count / 2) };
+  if (narrow && count > NARROW_PER_ROW) return { rows: 2, perRow: NARROW_PER_ROW };
+  return { rows: 1, perRow: Math.max(1, count) };
+}
+
 // Node positions and the path through them, for `n` steps.
-export function layoutFor(n) {
-  if (cache.has(n)) return cache.get(n);
+export function layoutFor(n, narrow = false) {
   const count = Math.max(0, n | 0);
-  const rows = count > MAX_PER_ROW ? 2 : 1;
-  const perRow = Math.max(1, Math.ceil(count / rows));
+  const key = count + (narrow ? 'n' : 'w');
+  if (cache.has(key)) return cache.get(key);
+  const { rows, perRow } = rowsFor(count, !!narrow);
   const positions = [];
   const path = [];
   const nodePathIndex = [];
@@ -59,7 +70,7 @@ export function layoutFor(n) {
     }
   }
   const out = { positions, path, nodePathIndex, rows, perRow };
-  cache.set(n, out);
+  cache.set(key, out);
   return out;
 }
 
@@ -76,10 +87,10 @@ export function stepKind(step, mode) {
   return step.role.main;
 }
 
-export function describeScene(map, mode) {
+export function describeScene(map, mode, opts) {
   const steps = (map && map.steps) || [];
   const after = mode === 'after';
-  const lay = layoutFor(steps.length);
+  const lay = layoutFor(steps.length, !!(opts && opts.narrow));
   const nodes = steps.map((s, i) => ({
     id: s.id, shape: stepShape(s, mode), kind: stepKind(s, mode), label: s.title,
     x: lay.positions[i].x, y: lay.positions[i].y, z: lay.positions[i].z,

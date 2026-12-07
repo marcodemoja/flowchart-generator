@@ -41,7 +41,7 @@ window.AUDIT_STRINGS = {
   h_build: "Size of the work",
   h_buy_build: "What to buy and what to build",
   h_missing: "What is missing",
-  col_role: "Handled by",
+  col_role: "With AI, handled by",
   col_check: "Check",
   col_ai_help: "AI help",
   col_reason: "Why",

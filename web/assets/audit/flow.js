@@ -10,6 +10,8 @@
   const api = window.AuditApi.create(cfg.apiBase || '');
   const main = document.getElementById('audit');
   const EXAMPLE_URL = '/assets/audit/example-map.json';
+  const THREE_URL = '/assets/js/three.min.js';
+  const SCENE_URL = '/assets/audit/scene.js';
   const POLL_MS = 3000;
   const POLL_LIMIT_MS = 120000;
 
@@ -60,6 +62,28 @@
     scenes = [];
   }
 
+  // three.js (about 600 KB) and the scene module load only when a map is shown with motion allowed:
+  // the script is added once, then scene.js is imported. One promise for the whole page.
+  let scenePromise = null;
+  function loadScene() {
+    if (!scenePromise) {
+      scenePromise = new Promise((resolve, reject) => {
+        if (window.THREE) { resolve(); return; }
+        const s = document.createElement('script');
+        s.src = THREE_URL;
+        s.async = true;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error('three.js did not load'));
+        document.head.appendChild(s);
+      }).then(() => import(SCENE_URL));
+    }
+    return scenePromise;
+  }
+
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
   // The map view: today / after switch, a one-line caption, the role legend and the stage, which holds
   // the 3D scene (scene.js) or, without WebGL or with reduced motion, a still SVG.
   function mountScene(container, map) {
@@ -107,17 +131,17 @@
     const stage = el('div', 'audit-scene-view');
     container.append(bar, caption, stage);
 
-    const AS = window.AuditScene;
     let scene = null;
-    if (AS && AS.canRender3D()) {
-      try {
-        scene = AS.mountScene(stage, map, { mode, strings: S });
-      } catch (e) {
-        scene = null;
-        stage.textContent = '';
-      }
+    let view = 'loading';  // then '3d' or 'svg'
+    let dead = false;
+    const screenAtMount = current;
+    function useSvg() {
+      if (dead) return;
+      scene = null;
+      view = 'svg';
+      container.setAttribute('data-view', view);
+      drawSvg(stage, map, mode);
     }
-    container.setAttribute('data-view', scene ? '3d' : 'svg');
 
     function setMode(m) {
       mode = m;
@@ -134,12 +158,33 @@
         legend.appendChild(li);
       });
       if (scene) scene.setMode(m);
-      else drawSvg(stage, map, m);
+      else if (view === 'svg') drawSvg(stage, map, m);
     }
     setMode(mode);
 
+    if (reducedMotion()) {
+      useSvg();
+    } else {
+      container.setAttribute('data-view', view);
+      loadScene().then((AS) => {
+        // the screen changed while three.js loaded: leaving a screen destroys its views (dead); show() of
+        // the same screen bumps screenSeq but keeps this view, so the view and the screen name decide
+        if (dead || current !== screenAtMount) return;
+        if (!AS.canRender3D()) { useSvg(); return; }
+        try {
+          scene = AS.mountScene(stage, map, { mode, strings: S });
+          view = '3d';
+          container.setAttribute('data-view', view);
+        } catch (e) {
+          stage.textContent = '';
+          useSvg();
+        }
+      }, useSvg);
+    }
+
     return {
       destroy() {
+        dead = true;
         if (scene) scene.destroy();
         container.textContent = '';
       },
