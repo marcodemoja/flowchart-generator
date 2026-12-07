@@ -38,6 +38,7 @@ def steps_b(s4_share=1.0, ready=()):
 
 def test_map_b_quote_requests():
     n = compute_numbers(facts(30, 35), steps_b())
+    assert (n.volume_per_week, n.minutes_per_case) == (30.0, 35.0)
     assert n.cases_per_month == pytest.approx(30 * WEEKS_PER_MONTH)
     assert n.cases_per_month == pytest.approx(129.9)
     assert n.hours_today == pytest.approx(75.8, abs=0.1)

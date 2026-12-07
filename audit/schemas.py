@@ -82,6 +82,8 @@ class Step(BaseModel):
 
 
 class Numbers(BaseModel):
+    volume_per_week: float
+    minutes_per_case: float
     cases_per_month: float
     hours_today: float
     hours_after_expected: float

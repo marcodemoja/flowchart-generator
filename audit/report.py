@@ -72,14 +72,22 @@ def _role_label(lang, s: Step) -> str:
 
 
 def _check_label(lang, s: Step) -> str:
+    """The check only: software rules on the result and/or human review. "" when there is none."""
     if s.role is None:
         return ""
     parts = []
-    if s.role.also != "none":
-        parts.append(t(lang, f"help_{s.role.also}" if s.role.main == "person" else s.role.also))
+    if s.role.also == "rules_check":
+        parts.append(t(lang, "rules_check"))
     if s.role.check.startswith("person"):
         parts.append(t(lang, s.role.check))
     return " · ".join(parts)
+
+
+def _ai_help_label(lang, s: Step) -> str:
+    """What the AI does to help at this step. "" when it does nothing."""
+    if s.role is None or s.role.also not in ("ai_prepares", "ai_draft", "ai_exceptions"):
+        return ""
+    return t(lang, s.role.also)
 
 
 def _fact_labels(lang, keys) -> str:
@@ -123,8 +131,8 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
     if m.numbers is not None:
         n = m.numbers
         figures = [
-            t(lang, "n_cases_week", n=_num(facts.volume_per_week)),
-            t(lang, "n_minutes_case", n=_num(facts.minutes_per_case)),
+            t(lang, "n_cases_week", n=_num(n.volume_per_week)),
+            t(lang, "n_minutes_case", n=_num(n.minutes_per_case)),
             t(lang, "n_cases_month", n=_num(n.cases_per_month)),
             t(lang, "n_hours_today", n=_num(n.hours_today)),
             t(lang, "n_hours_after", high=_num(n.hours_after_cautious), low=_num(n.hours_after_expected)),
@@ -136,7 +144,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
     if facts.document_types:
         data.append(t(lang, "data_documents", items=", ".join(facts.document_types)))
     rows = [{"id": s.id, "n": i + 1, "title": s.title, "role": _role_label(lang, s),
-             "check": _check_label(lang, s), "reason": s.reason} for i, s in enumerate(m.steps)]
+             "check": _check_label(lang, s), "ai_help": _ai_help_label(lang, s), "reason": s.reason} for i, s in enumerate(m.steps)]
     first = _first_step(m, facts)
     ctx = dict(
         lang=lang, t=lambda k, **kw: t(lang, k, **kw), notice=notice, name=name, company=company,

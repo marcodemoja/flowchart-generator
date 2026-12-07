@@ -1,4 +1,4 @@
-// Smoke tests for the visitor pages. Run: node --test web/tests/
+// Smoke tests for the visitor pages. Run: node --test web/tests/*.js
 // Uses the globally installed `playwright` package (not @playwright/test). The API is mocked with
 // page.route; the pages are served by a tiny static server over web/.
 'use strict';
@@ -71,9 +71,9 @@ function makeMap(overrides = {}) {
         weight: 20, applies_to_share: 1, judgement: null, role: null,
         reason: 'Le risposte non bastano per decidere.', to_verify: true },
     ],
-    numbers: { cases_per_month: 173.2, hours_today: 57.7, hours_after_expected: 12.4,
+    numbers: { volume_per_week: 40, minutes_per_case: 20, cases_per_month: 173.2, hours_today: 57.7, hours_after_expected: 12.4,
       hours_after_cautious: 20.3, person_cases_share: 0.42 },
-    build: { points: 9, size: 'medium', buy_step_ids: ['s2'], build_step_ids: ['s1', 's3'] },
+    build: { points: 9, size: 'medium', buy_step_ids: ['s2'], build_step_ids: ['s1'] },
     missing: ['errors'], partner: null,
     ...overrides,
   };
@@ -197,6 +197,22 @@ test('visitor completes an audit on a phone viewport', async () => {
   assert.match(await items.nth(2).textContent(), /Persona/);
   assert.match(await items.nth(3).textContent(), /Da verificare/);
   assert.equal(await items.nth(0).locator('blockquote').textContent(), makeMap().steps[0].quote);
+  // "Controllo" shows only the check; "Aiuto dell'AI" only the AI's help; empty lines are left out.
+  const terms = async (i) => items.nth(i).locator('dt').allTextContents();
+  const value = async (i, term) => items.nth(i).locator(`dt:text-is("${term}") + dd`).textContent();
+  assert.deepEqual(await terms(0), ['Chi se ne occupa', 'Controllo', 'Perché']);
+  assert.equal(await value(0, 'Controllo'),
+    'Le regole software verificano il risultato · Revisione umana dei casi incerti');
+  assert.deepEqual(await terms(1), ['Chi se ne occupa', 'Perché']);
+  assert.deepEqual(await terms(2), ['Chi se ne occupa', "Aiuto dell'AI", 'Perché']);
+  assert.equal(await value(2, "Aiuto dell'AI"), "L'AI prepara il lavoro");
+  assert.equal((await items.nth(2).textContent()).includes('Aiuto:'), false);
+  // The figures the hours come from
+  await mapScreen.getByText('Casi a settimana: 40', { exact: true }).waitFor();
+  await mapScreen.getByText('Minuti per caso: 20', { exact: true }).waitFor();
+  const buyBuild = await mapScreen.locator('.audit-buy-build').textContent();
+  assert.equal(buyBuild.includes('Approvare lo sconto'), false);
+  assert.ok(buyBuild.includes('Leggere la richiesta') && buyBuild.includes('Calcolare il prezzo'));
   await mapScreen.getByText("Con l'AI: tra 12 e 20 ore al mese").waitFor();
   await mapScreen.getByText('Dimensione: media').waitFor();
   const all = await page.locator('main').textContent();
@@ -214,7 +230,7 @@ test('visitor completes an audit on a phone viewport', async () => {
   await context.close();
 });
 
-test('daily limit shows its message', async () => {
+test('daily limit before the audit exists keeps the draft in the tab', async () => {
   const context = await browser.newContext(PHONE);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
@@ -222,8 +238,137 @@ test('daily limit shows its message', async () => {
   await page.goto(`${base}/it/dove-serve-ai/`);
   await login(page);
   await describeProcess(page);
-  await page.getByRole('heading', { level: 1, name: 'Per oggi abbiamo raggiunto il limite' }).waitFor();
-  await page.getByRole('link', { name: /Mandati il link per email/ }).waitFor();
+  const box = page.locator('[data-screen="daily_limit"]');
+  await box.getByRole('heading', { level: 1, name: 'Per oggi abbiamo raggiunto il limite' }).waitFor();
+  await box.getByText('Riprova domani: il testo che hai scritto resta in questa scheda finché non la chiudi.',
+    { exact: false }).waitFor();
+  assert.equal(await box.getByText('La tua analisi resta salvata', { exact: false }).isVisible(), false);
+  assert.equal(await box.getByRole('link', { name: /Mandati il link per email/ }).count(), 0);
+
+  await page.reload();
+  await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
+  assert.match(await page.getByLabel('Descrivi il processo').inputValue(), /^Riceviamo richieste di preventivo/);
+  assert.equal(await page.getByLabel('Settore').inputValue(), 'Distribuzione');
+  assert.equal(await page.getByLabel("Dimensione dell'azienda").inputValue(), '10-49');
+  await context.close();
+});
+
+test('daily limit with a saved audit offers the link back to it', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await mockApi(page, { routes: { 'POST /audits/a1/map': () => [503, { error: 'daily_limit' }] } });
+  await page.goto(`${base}/it/dove-serve-ai/?p=acme`);
+  await login(page);
+  await describeProcess(page);
+  for (let i = 0; i < QUESTIONS.length; i += 1) {
+    await page.getByText(`Domanda ${i + 1}`, { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Non lo so' }).click();
+  }
+  await page.getByRole('button', { name: 'Salta e crea la mappa' }).click();
+  const box = page.locator('[data-screen="daily_limit"]');
+  await box.getByText('Abbiamo raggiunto il limite di oggi. La tua analisi resta salvata: riprova domani. ' +
+    'Mandati il link per email per ritrovarla.', { exact: true }).waitFor();
+  const href = await box.getByRole('link', { name: /Mandati il link per email/ }).getAttribute('href');
+  assert.ok(href.startsWith('mailto:ana%40acme.it?'), href);
+  const body = decodeURIComponent(new URLSearchParams(href.split('?')[1]).get('body'));
+  const link = new URL(body);
+  assert.equal(link.pathname, '/it/dove-serve-ai/');
+  assert.equal(link.searchParams.get('a'), 'a1');
+  assert.equal(link.searchParams.get('p'), 'acme');
+  await context.close();
+});
+
+test('the emailed link reopens the audit after the email check', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page);
+  api.status = 'done'; api.map = api.mapData;
+  await page.goto(`${base}/it/dove-serve-ai/?a=a1`);
+  await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
+  await login(page);
+  await page.locator('[data-screen="map"] ol.audit-steps > li').first().waitFor();
+  const get = api.calls.filter((c) => c.key === 'GET /audits/a1');
+  assert.equal(get.length, 1);
+  assert.equal(get[0].auth, 'Bearer tok-1');
+  assert.equal(api.calls.some((c) => c.key === 'POST /audits'), false);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.resume')), null);
+  await context.close();
+});
+
+test('an emailed link to a missing audit lands on the process screen', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await mockApi(page);
+  await page.goto(`${base}/it/dove-serve-ai/?a=gone`);
+  await login(page);
+  await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
+  const stored = await page.evaluate(() => [sessionStorage.getItem('audit.resume'), sessionStorage.getItem('audit.id')]);
+  assert.deepEqual(stored, [null, null]);
+  await context.close();
+});
+
+test('restoring on load shows the loading screen, then the example after a session error', async () => {
+  const context = await browser.newContext(PHONE);
+  await seedSession(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await page.route('**/assets/audit/example-map.json', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(makeMap()) }));
+  await page.route((url) => url.pathname === '/audits/a1', async (route) => {
+    await gate;
+    await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"session"}' });
+  });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  const loading = page.locator('[data-screen="loading"]');
+  await loading.getByRole('heading', { level: 1, name: 'Un momento' }).waitFor();
+  assert.equal(await page.locator('[data-screen="start"]').isVisible(), false);
+  assert.equal(await page.locator('form:visible').count(), 0);
+  release();
+  await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
+  await page.getByText('La sessione è scaduta', { exact: false }).waitFor();
+  await page.locator('[data-example] ol.audit-steps > li').first().waitFor();
+  assert.equal(await page.locator('[data-example]').isVisible(), true);
+  await context.close();
+});
+
+test('a number answer that is not a number shows the number hint', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page);
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await login(page);
+  await describeProcess(page);
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Non lo so' }).click();
+  await page.getByText('Domanda 2', { exact: true }).waitFor();
+  const num = page.getByLabel(QUESTIONS[1].text);
+  await num.focus();
+  await page.keyboard.type('1e');
+  assert.equal(await num.evaluate((el) => el.validity.badInput), true);
+  await page.getByRole('button', { name: 'Avanti' }).click();
+  const error = page.locator('[data-screen="question"] [data-error]');
+  assert.equal(await error.textContent(), 'Scrivi un numero. Va bene anche una stima.');
+  assert.equal(api.calls.filter((c) => c.key === 'POST /audits/a1/answers').length, 1);
+  await context.close();
+});
+
+test('quota and code field', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await mockApi(page, { routes: { 'POST /access/verify': () => [200, { token: 'tok-1', audits_left: 0 }] } });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  assert.equal(await page.locator('#audit-code').getAttribute('maxlength'), '12');
+  await login(page);
+  const box = page.locator('[data-screen="quota"]');
+  await box.getByText('Hai usato tutte le analisi disponibili per questa email.', { exact: false }).waitFor();
+  assert.equal(/\d/.test(await box.textContent()), false);
   await context.close();
 });
 
@@ -261,11 +406,23 @@ test('page has no horizontal scroll at 360px', async () => {
   await page.goto(`${base}/it/dove-serve-ai/`);
   await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
   const width = () => page.evaluate(() => document.documentElement.scrollWidth);
-  assert.ok(await width() <= 360, `start: ${await width()}`);
+  // Every visible element inside main stays within the viewport (body does not clip overflow).
+  const wide = () => page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    return Array.from(document.querySelectorAll('main *')).filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && (r.right > vw + 0.5 || r.left < -0.5);
+    }).map((el) => `${el.tagName.toLowerCase()}.${el.className}`);
+  });
+  const fits = async (where) => {
+    assert.ok(await width() <= 360, `${where}: ${await width()}`);
+    assert.deepEqual(await wide(), [], where);
+  };
+  await fits('start');
   await login(page);
   await describeProcess(page);
   await page.getByText('Domanda 1', { exact: true }).waitFor();
-  assert.ok(await width() <= 360, `question: ${await width()}`);
+  await fits('question');
   await page.getByLabel(QUESTIONS[0].text).fill('Email');
   await page.getByRole('button', { name: 'Avanti' }).click();
   await page.getByText('Domanda 2', { exact: true }).waitFor();
@@ -274,7 +431,7 @@ test('page has no horizontal scroll at 360px', async () => {
   await page.getByRole('button', { name: 'Non lo so' }).click();
   await page.getByRole('button', { name: 'Salta e crea la mappa' }).click();
   await page.locator('[data-screen="map"] ol.audit-steps > li').first().waitFor();
-  assert.ok(await width() <= 360, `map: ${await width()}`);
+  await fits('map');
   await context.close();
 });
 

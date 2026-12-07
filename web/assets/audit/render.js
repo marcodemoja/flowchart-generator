@@ -23,23 +23,29 @@
     return step.role ? S['role_' + step.role.main] : S.to_verify;
   }
 
-  // Same rule as report._check_label.
+  // Same rule as report._check_label: the check only (software rules on the result, human review).
   function checkLabel(step, S) {
     const role = step.role;
     if (!role) return '';
     const parts = [];
-    if (role.also && role.also !== 'none') {
-      parts.push(S[role.main === 'person' ? 'help_' + role.also : role.also]);
-    }
+    if (role.also === 'rules_check') parts.push(S.rules_check);
     if (role.check && role.check.indexOf('person') === 0) parts.push(S[role.check]);
     return parts.filter(Boolean).join(' · ');
+  }
+
+  // Same rule as report._ai_help_label: what the AI does to help at this step.
+  const AI_HELP = ['ai_prepares', 'ai_draft', 'ai_exceptions'];
+  function aiHelpLabel(step, S) {
+    const role = step.role;
+    if (!role || AI_HELP.indexOf(role.also) < 0) return '';
+    return S[role.also] || '';
   }
 
   function stepKind(step) {
     return step.role ? step.role.main : 'verify';
   }
 
-  // The list of steps: number, title, role (or "to verify"), check, reason, quote.
+  // The list of steps: number, title, role (or "to verify"), check, AI help, reason, quote.
   function renderMap(root, map, S) {
     root.textContent = '';
     const list = el('ol', { className: 'audit-steps' });
@@ -61,6 +67,7 @@
       };
       add(S.col_role, roleLabel(step, S), 'audit-role');
       add(S.col_check, checkLabel(step, S));
+      add(S.col_ai_help, aiHelpLabel(step, S));
       add(S.col_reason, step.reason);
       li.appendChild(dl);
 
@@ -113,8 +120,15 @@
     const n = map.numbers;
     if (n) {
       const ul = el('ul', { className: 'audit-plain-list' });
-      const r = (v) => Math.round(v);
+      // Python's round() (half to even), so the page and the report show the same figures.
+      const r = (v) => {
+        const f = Math.floor(v);
+        if (Math.abs(v - f - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
+        return Math.round(v);
+      };
       [
+        fmt(S.n_cases_week, { n: r(n.volume_per_week) }),
+        fmt(S.n_minutes_case, { n: r(n.minutes_per_case) }),
         fmt(S.n_cases_month, { n: r(n.cases_per_month) }),
         fmt(S.n_hours_today, { n: r(n.hours_today) }),
         fmt(S.n_hours_after, { low: r(n.hours_after_expected), high: r(n.hours_after_cautious) }),
@@ -151,6 +165,6 @@
     return scene;
   }
 
-  window.AuditRender = { renderMap, renderResult, fmt, roleLabel, checkLabel };
+  window.AuditRender = { renderMap, renderResult, fmt, roleLabel, checkLabel, aiHelpLabel };
   window.renderMap = renderMap;
 })();

@@ -7,7 +7,7 @@ body.audit{
   --sw:#8CC8FF;--ai:#FFC65C;--pe:#FF9FBF;--line:rgba(140,200,255,.2);--field:#0F1C31;--err:#FFB3B3;
   margin:0;background:var(--bg);color:var(--ink);
   font:17px/1.6 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,sans-serif;
-  overflow-x:clip;color-scheme:dark;
+  color-scheme:dark;
 }
 body.audit *,body.audit *::before,body.audit *::after{box-sizing:border-box;min-width:0}
 body.audit :focus-visible{outline:3px solid var(--ai);outline-offset:3px}

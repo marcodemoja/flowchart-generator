@@ -63,6 +63,7 @@
       <li>We store your email, your answers and the map.</li>
       <li>The text you write is processed by an AI provider, to ask the questions and build the map.</li>
       <li>If you don't ask for the report, we delete everything after 90 days.</li>
+      <li>If you ask for the report, we keep the analysis and your contact for 12 months.</li>
       <li>We use your contact to send you the report and one follow-up message only.</li>
       <li>Don't paste personal data of other people, such as customers' names or contact details.</li>
     </ul>
@@ -87,7 +88,7 @@
     <p data-code-sent-to></p>
     <div class="audit-field">
       <label for="audit-code">6-digit code</label>
-      <input id="audit-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+      <input id="audit-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" pattern="[0-9]{6}" required>
     </div>
     <p class="audit-error" data-error role="alert" hidden></p>
     <p class="audit-info" data-info role="status" hidden></p>
@@ -168,6 +169,13 @@
   </form>
 </section>
 
+<!-- ===== loading (resuming a saved audit) ===== -->
+<section data-screen="loading" hidden>
+  <h1 tabindex="-1">One moment</h1>
+  <p role="status">We are picking up your analysis.</p>
+  <div class="audit-spinner" aria-hidden="true"></div>
+</section>
+
 <!-- ===== building ===== -->
 <section data-screen="building" hidden>
   <h1 tabindex="-1">We are building the map</h1>
@@ -214,13 +222,14 @@
 <!-- ===== error states ===== -->
 <section data-screen="quota" hidden>
   <h1 tabindex="-1">You have used your analyses</h1>
-  <p>Each confirmed email can look at two processes. If you want to look at more, let's talk: we go through them together.</p>
+  <p>You have used all the analyses available for this email. If you want to look at more, let's talk: we go through them together.</p>
   <div class="audit-actions"><a class="btn pri" href="/en/#contact">Write to us</a></div>
 </section>
 
 <section data-screen="daily_limit" hidden>
   <h1 tabindex="-1">We have reached today's limit</h1>
-  <p>The tool has reached the most analyses it runs in a day. Your analysis is not lost: try again tomorrow. Email yourself the link so you can find it.</p>
+  <p data-limit="audit">We have reached today's limit. Your analysis stays saved: try again tomorrow. Email yourself the link to find it again.</p>
+  <p data-limit="draft" hidden>We have reached today's limit. Try again tomorrow: the text you wrote stays in this tab until you close it.</p>
   <div class="audit-actions">
     <a class="btn pri" data-mail-link href="#">Email yourself the link</a>
     <button class="btn" type="button" data-action="retry">Try again</button>

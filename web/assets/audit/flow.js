@@ -13,7 +13,12 @@
   const POLL_MS = 3000;
   const POLL_LIMIT_MS = 120000;
 
-  const K = { token: 'audit.token', id: 'audit.id', email: 'audit.email', partner: 'audit.partner', qn: 'audit.qn' };
+  const K = {
+    token: 'audit.token', id: 'audit.id', email: 'audit.email', partner: 'audit.partner', qn: 'audit.qn',
+    resume: 'audit.resume',  // audit id from an emailed link (?a=), restored after the next verify
+    draft: 'audit.draft',    // the process screen while typing, so a failed POST /audits loses nothing
+  };
+  const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
   const ss = {
     get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { sessionStorage.setItem(k, String(v)); } catch (e) { /* private mode: no resume */ } },
@@ -31,14 +36,19 @@
   let pollTimer = null;
   let currentQuestion = null;
   let currentMap = null;
+  let exampleMap = null;   // the fixed example on the start page, once loaded
+  let screenSeq = 0;       // bumps on every screen change: a late reply for an old screen is ignored
 
   // --- screens ----------------------------------------------------------------------------------
 
   function show(name, opts) {
     if (pollTimer && name !== 'building') { clearTimeout(pollTimer); pollTimer = null; }
-    if (name !== current) destroyScenes();
+    const prev = current;
+    if (name !== prev) destroyScenes();
     $$('[data-screen]').forEach((s) => { s.hidden = s.getAttribute('data-screen') !== name; });
     current = name;
+    screenSeq += 1;
+    if (name === 'start' && prev !== 'start' && exampleMap) mountScene($('[data-example-scene]'), exampleMap);
     if (!(opts && opts.noFocus)) {
       const h = $('[data-screen="' + name + '"] h1');
       if (h) h.focus();
@@ -110,6 +120,7 @@
       setError(form('email'), S.err_session);
       return;
     }
+    if (code === 'daily_limit') prepareDailyLimit();
     if (code === 'quota' || code === 'daily_limit' || code === 'insufficient' || code === 'ai_unavailable') {
       show(code);
       return;
@@ -174,6 +185,14 @@
       try {
         const res = await api.verify(ss.get(K.email) || '', code, ss.get(K.partner));
         ss.set(K.token, res.token);
+        const resume = ss.get(K.resume);
+        if (resume) {
+          // Back from the emailed link: reopen that audit (a 404 lands on the process screen).
+          ss.del(K.resume); ss.del(K.qn);
+          ss.set(K.id, resume);
+          restore();
+          return;
+        }
         if (res.audits_left === 0) { show('quota'); return; }
         showProcess();
       } catch (err) {
@@ -205,10 +224,34 @@
 
   // --- process ----------------------------------------------------------------------------------
 
+  const DRAFT_FIELDS = ['process_text', 'sector', 'size'];
+
+  function saveDraft() {
+    const f = form('process');
+    const d = {};
+    DRAFT_FIELDS.forEach((k) => { d[k] = f.elements[k].value; });
+    ss.set(K.draft, JSON.stringify(d));
+  }
+
+  function fillDraft() {
+    const f = form('process');
+    let d = null;
+    try { d = JSON.parse(ss.get(K.draft) || 'null'); } catch (e) { d = null; }
+    if (!d || typeof d !== 'object') return;
+    DRAFT_FIELDS.forEach((k) => {
+      const el = f.elements[k];
+      if (!el.value && typeof d[k] === 'string') el.value = d[k];
+    });
+  }
+
   function showProcess() {
     clearInvalid(form('process'));
+    fillDraft();
     show('process');
   }
+
+  form('process').addEventListener('input', saveDraft);
+  form('process').addEventListener('change', saveDraft);
 
   $$('[data-starter]', form('process')).forEach((chip) => {
     chip.addEventListener('click', () => {
@@ -217,6 +260,7 @@
       if (!ta.value.trim() || $$('[data-starter]').some((c) => ta.value === c.getAttribute('data-starter'))) {
         ta.value = starter;
       }
+      saveDraft();
       ta.focus();
       ta.setSelectionRange(ta.value.length, ta.value.length);
     });
@@ -237,6 +281,7 @@
         const res = await api.createAudit(token(), { process_text: text, sector, size, lang: LANG });
         ss.set(K.id, res.audit_id);
         ss.set(K.qn, 1);
+        ss.del(K.draft);
         if (res.question) showQuestion(res.question, 1);
         else showExample();
       } catch (err) {
@@ -344,6 +389,10 @@
   form('question').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = e.currentTarget;
+    const field = $('[name="answer"]', f);
+    if (field && field.type === 'number' && field.validity && field.validity.badInput) {
+      return invalid(f, field, S.number_hint);  // not a number: the browser hands us an empty value
+    }
     const answer = readAnswer(f);
     if (!answer) {
       const first = $('[name="answer"]', f);
@@ -453,7 +502,7 @@
   // --- shared actions ---------------------------------------------------------------------------
 
   $$('[data-action="restart"]').forEach((b) => b.addEventListener('click', () => {
-    ss.del(K.id); ss.del(K.qn);
+    ss.del(K.id); ss.del(K.qn); ss.del(K.draft);
     currentMap = null;
     form('process').reset();
     form('example').reset();
@@ -471,27 +520,47 @@
     if (currentMap) showMap(currentMap);
   });
 
-  function setMailLink() {
-    const a = $('[data-mail-link]');
-    if (!a) return;
-    const url = location.origin + location.pathname;
+  // The link back to this audit: ?a=<audit id> (restored after the next email check), plus the partner.
+  function setMailLink(a) {
+    const params = new URLSearchParams();
+    params.set('a', auditId());
+    const partner = ss.get(K.partner);
+    if (partner) params.set(cfg.partnerParam || 'p', partner);
+    const url = location.origin + location.pathname + '?' + params.toString();
     a.href = 'mailto:' + encodeURIComponent(ss.get(K.email) || '') +
       '?subject=' + encodeURIComponent(S.mail_link_subject) + '&body=' + encodeURIComponent(url);
+  }
+
+  // The daily limit says what is kept: the saved audit (with a link to it) or the draft in this tab.
+  function prepareDailyLimit() {
+    const box = screen('daily_limit');
+    const which = auditId() ? 'audit' : 'draft';
+    $$('[data-limit]', box).forEach((p) => { p.hidden = p.getAttribute('data-limit') !== which; });
+    const a = $('[data-mail-link]', box);
+    if (!a) return;
+    a.hidden = which !== 'audit';
+    if (which === 'audit') setMailLink(a);
   }
 
   // --- restore ----------------------------------------------------------------------------------
 
   // Resume from sessionStorage: pending question, finished map, a build in progress, or the next step.
-  async function restore() {
+  // While it loads, the loading screen is shown (no form usable); a reply that comes back after the
+  // screen changed is ignored.
+  async function restore(opts) {
     if (!token()) { show('start'); return; }
     if (!auditId()) { showProcess(); return; }
+    show('loading', opts);
+    const seq = screenSeq;
     try {
       const res = await api.getAudit(token(), auditId());
+      if (seq !== screenSeq) return;
       if (res.map) showMap(res.map);
       else if (res.question) showQuestion(res.question, Number(ss.get(K.qn) || 1));
       else if (res.status === 'building') { show('building'); poll(Date.now()); }
       else showExample();
     } catch (err) {
+      if (seq !== screenSeq) return;
       handle(err, null, restore);
     }
   }
@@ -509,6 +578,7 @@
       if (!m || !Array.isArray(m.steps)) return;
       R.renderMap($('[data-example-list]', box), m, S);
       box.hidden = false;
+      exampleMap = m;
       if (current === 'start') mountScene($('[data-example-scene]', box), m);
     } catch (e) {
       /* no example: the page works without it */
@@ -522,12 +592,17 @@
       const key = node.getAttribute('data-t');
       if (S[key]) node.textContent = S[key];
     });
-    const partner = new URLSearchParams(location.search).get(cfg.partnerParam || 'p');
-    if (partner && /^[A-Za-z0-9_-]{1,64}$/.test(partner)) ss.set(K.partner, partner);
-    setMailLink();
+    const params = new URLSearchParams(location.search);
+    const partner = params.get(cfg.partnerParam || 'p');
+    if (partner && ID_RE.test(partner)) ss.set(K.partner, partner);
+    const resume = params.get('a');
+    if (resume && ID_RE.test(resume)) {
+      if (token() && !auditId()) ss.set(K.id, resume);
+      else if (!token()) ss.set(K.resume, resume);
+    }
     show('start', { noFocus: true });
-    if (token()) restore();
-    else loadExample();
+    loadExample();  // always: the start page may come back after a session error
+    if (token()) restore({ noFocus: true });
   }
 
   boot();

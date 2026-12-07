@@ -162,17 +162,45 @@ def test_svg_title_id_and_label_truncation():
     assert g.count('font-size="20"') == 3 and "…" in g
 
 
-def test_check_labels_joined_and_person_help_prefixed():
-    from audit.report import _check_label
+def test_check_and_ai_help_are_separate_lines():
+    from audit.report import _ai_help_label, _check_label
 
-    rules_exc = step("a", 5, criteria="rules_with_exceptions", error_cost="low")
-    assert _check_label("it", rules_exc) == (
-        t("it", "ai_exceptions") + " · " + t("it", "person_sample"))
-    helped = step("b", 5, input="free", criteria="judgement", authority=True)
+    ai_rules = step("a", 5, input="free", criteria="rules", error_cost="medium")
+    assert (ai_rules.role.main, ai_rules.role.also) == ("ai", "rules_check")
+    assert _check_label("it", ai_rules) == t("it", "rules_check") + " · " + t("it", "person_uncertain")
+    assert _check_label("it", ai_rules).startswith("Le regole software verificano il risultato")
+    assert _ai_help_label("it", ai_rules) == ""
+
+    rules_exc = step("b", 5, criteria="rules_with_exceptions", error_cost="low")
+    assert _check_label("it", rules_exc) == t("it", "person_sample")
+    assert _ai_help_label("it", rules_exc) == t("it", "ai_exceptions")
+
+    helped = step("c", 5, input="free", criteria="judgement", authority=True)
     assert helped.role.main == "person"
-    assert _check_label("it", helped) == t("it", "help_" + helped.role.also)
-    assert _check_label("it", helped).startswith("Aiuto: ")
+    assert _check_label("it", helped) == ""
+    assert _ai_help_label("it", helped) == t("it", "ai_prepares")
+    assert not _ai_help_label("it", helped).startswith("Aiuto")
+
+    plain = step("d", 5)
+    assert _check_label("it", plain) == "" and _ai_help_label("it", plain) == ""
     assert "ingegnere" not in t("it", "person_all")
+    assert t("it", "col_ai_help") == "Aiuto dell'AI" and t("en", "col_ai_help") == "AI help"
+
+
+def test_report_table_has_ai_help_column(settings):
+    m, f = make()
+    html = html_for(m, f, settings)
+    assert escape(t("it", "col_ai_help")) in html
+    row = re.search(r'<tr[^>]*data-step="s4".*?</tr>', html, re.S).group(0)
+    assert escape(t("it", "ai_prepares")) in row and "Aiuto:" not in row
+
+
+def test_report_figures_come_from_numbers(settings):
+    m, f = make()
+    other = f.model_copy(update={"volume_per_week": 999, "minutes_per_case": 888})
+    html = html_for(m, other, settings)
+    assert t("it", "n_cases_week", n=30) in html and t("it", "n_minutes_case", n=35) in html
+    assert "999" not in html and "888" not in html
 
 
 def test_first_step_is_largest_saving_build_step(settings):

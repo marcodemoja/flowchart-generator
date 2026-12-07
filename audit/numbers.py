@@ -46,6 +46,8 @@ def compute_numbers(facts: Facts, steps: list[Step]) -> Numbers | None:
         cautious += m * min(1.0, 2 * r)
         no_person *= 1 - _person_p(s)
     return Numbers(
+        volume_per_week=volume,
+        minutes_per_case=minutes,
         cases_per_month=cases,
         hours_today=cases * today / 60,
         hours_after_expected=cases * expected / 60,

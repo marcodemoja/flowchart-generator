@@ -63,6 +63,7 @@
       <li>Salviamo la tua email, le tue risposte e la mappa.</li>
       <li>Il testo che scrivi viene elaborato da un fornitore di AI, per fare le domande e costruire la mappa.</li>
       <li>Se non chiedi il rapporto, cancelliamo tutto dopo 90 giorni.</li>
+      <li>Se chiedi il rapporto, conserviamo l'analisi e il contatto per 12 mesi.</li>
       <li>Usiamo il tuo contatto per mandarti il rapporto e per un solo messaggio di follow-up.</li>
       <li>Non incollare dati personali di altre persone, come nomi o recapiti di clienti.</li>
     </ul>
@@ -87,7 +88,7 @@
     <p data-code-sent-to></p>
     <div class="audit-field">
       <label for="audit-code">Codice di 6 cifre</label>
-      <input id="audit-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+      <input id="audit-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" pattern="[0-9]{6}" required>
     </div>
     <p class="audit-error" data-error role="alert" hidden></p>
     <p class="audit-info" data-info role="status" hidden></p>
@@ -168,6 +169,13 @@
   </form>
 </section>
 
+<!-- ===== loading (resuming a saved audit) ===== -->
+<section data-screen="loading" hidden>
+  <h1 tabindex="-1">Un momento</h1>
+  <p role="status">Stiamo riprendendo la tua analisi.</p>
+  <div class="audit-spinner" aria-hidden="true"></div>
+</section>
+
 <!-- ===== building ===== -->
 <section data-screen="building" hidden>
   <h1 tabindex="-1">Stiamo costruendo la mappa</h1>
@@ -214,13 +222,14 @@
 <!-- ===== error states ===== -->
 <section data-screen="quota" hidden>
   <h1 tabindex="-1">Hai già usato le tue analisi</h1>
-  <p>Con ogni email confermata puoi analizzare due processi. Se vuoi guardarne altri, parliamone: li vediamo insieme.</p>
+  <p>Hai usato tutte le analisi disponibili per questa email. Se vuoi guardarne altri, parliamone: li vediamo insieme.</p>
   <div class="audit-actions"><a class="btn pri" href="/it/#contact">Scrivici</a></div>
 </section>
 
 <section data-screen="daily_limit" hidden>
   <h1 tabindex="-1">Per oggi abbiamo raggiunto il limite</h1>
-  <p>Lo strumento ha raggiunto il numero massimo di analisi per oggi. La tua analisi non è persa: riprova domani. Mandati il link per email, così lo ritrovi.</p>
+  <p data-limit="audit">Abbiamo raggiunto il limite di oggi. La tua analisi resta salvata: riprova domani. Mandati il link per email per ritrovarla.</p>
+  <p data-limit="draft" hidden>Abbiamo raggiunto il limite di oggi. Riprova domani: il testo che hai scritto resta in questa scheda finché non la chiudi.</p>
   <div class="audit-actions">
     <a class="btn pri" data-mail-link href="#">Mandati il link per email</a>
     <button class="btn" type="button" data-action="retry">Riprova</button>
