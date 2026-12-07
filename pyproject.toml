@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audit"
+version = "0.1.0"
+description = "AI process audit service"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi", "uvicorn", "pydantic>=2", "pydantic-settings",
+  "psycopg[binary,pool]>=3", "anthropic", "jinja2", "weasyprint", "itsdangerous",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
+[tool.setuptools]
+packages = ["audit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
