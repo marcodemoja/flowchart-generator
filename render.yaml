@@ -1,0 +1,57 @@
+services:
+  - type: web
+    name: dove-serve-ai-api
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: INTERVIEW_MODEL
+        sync: false
+      - key: MAP_MODEL
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: SITE_BASE_URL
+        sync: false
+      - key: NOTIFY_EMAIL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: AUDITS_PER_EMAIL
+        sync: false
+      - key: PARTNERS
+        sync: false
+      - key: MAX_QUESTIONS
+        sync: false
+      - key: AUDIT_CALL_BUDGET
+        sync: false
+      - key: AUDIT_TOKEN_BUDGET
+        sync: false
+      - key: MAP_CALL_BUDGET
+        sync: false
+      - key: MAP_TOKEN_BUDGET
+        sync: false
+      - key: DAILY_TOKEN_BUDGET
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: JOBS_TOKEN
+        sync: false

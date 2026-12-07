@@ -1,0 +1,146 @@
+/* "Dove serve l'AI?" pages. The site's site.css gives fonts, colours and .btn; this file adds only
+   what the tool needs, scoped to body.audit, and repeats the few base rules so the page stays usable
+   when site.css is not there (local tests). Colours are the site's: ink-blue ground, role colours
+   only for roles. */
+body.audit{
+  --bg:#0C1626;--bg2:#12203A;--ink:#F2F6FC;--mut:#B5C3D9;--paper:#F5F9FF;
+  --sw:#8CC8FF;--ai:#FFC65C;--pe:#FF9FBF;--line:rgba(140,200,255,.2);--field:#0F1C31;--err:#FFB3B3;
+  margin:0;background:var(--bg);color:var(--ink);
+  font:17px/1.6 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,sans-serif;
+  color-scheme:dark;
+}
+body.audit *,body.audit *::before,body.audit *::after{box-sizing:border-box;min-width:0}
+body.audit :focus-visible{outline:3px solid var(--ai);outline-offset:3px}
+body.audit [hidden]{display:none!important}
+body.audit a{color:inherit}
+
+/* header: the site's header is fixed for the film; here it simply sticks */
+body.audit header.audit-top{position:sticky;top:0;z-index:5;display:flex;gap:12px;align-items:center;justify-content:space-between;
+  padding:10px max(4vw,16px);background:linear-gradient(var(--bg) 70%,rgba(12,22,38,0))}
+body.audit .brand{font-weight:800;font-size:19px;text-decoration:none;display:flex;gap:10px;align-items:center}
+
+/* buttons (same look as the site's .btn) */
+body.audit .btn{font:inherit;font-size:15px;font-weight:600;min-height:44px;padding:10px 18px;border-radius:999px;
+  border:1px solid var(--line);background:rgba(18,32,58,.8);color:var(--ink);cursor:pointer;text-decoration:none;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center;max-width:100%}
+body.audit .btn.pri{background:var(--paper);color:var(--bg);border-color:var(--paper)}
+body.audit .btn:disabled{opacity:.55;cursor:progress}
+body.audit .btn.lang{min-width:44px;padding:10px 14px}
+
+/* layout */
+.audit-main{max-width:760px;margin:0 auto;padding:16px max(4vw,16px) 72px}
+.audit-main h1{font-size:clamp(30px,7vw,46px);line-height:1.1;font-weight:800;margin:12px 0 16px;outline-offset:6px}
+.audit-main h2{font-size:clamp(21px,4.6vw,26px);line-height:1.2;font-weight:800;margin:0 0 10px}
+.audit-main h3{font-size:18px;line-height:1.3;font-weight:600;margin:0}
+.audit-main p{margin:0 0 12px}
+.audit-lead{font-size:19px;color:var(--ink)}
+.audit-block{margin:28px 0;padding-top:20px;border-top:1px solid var(--line)}
+.audit-card{margin:28px 0;padding:20px clamp(16px,4vw,28px);border:1px solid var(--line);border-radius:22px;
+  background:linear-gradient(180deg,rgba(27,45,80,.55),rgba(13,24,43,.55))}
+.audit-plain-list{margin:0 0 12px;padding-left:1.2em}
+.audit-plain-list li{margin:4px 0}
+.audit-small,.audit-hint{color:var(--mut);font-size:15px}
+.audit-hint{margin:6px 0 0}
+.audit-notice{margin:18px 0;padding:14px 16px;border-left:3px solid var(--ai);border-radius:4px 12px 12px 4px;
+  background:rgba(255,198,92,.08);color:var(--ink)}
+.audit-finding{font-size:20px;line-height:1.45;font-weight:600}
+.audit-extendable{margin-top:24px;color:var(--mut)}
+
+/* forms */
+.audit-form{margin:0}
+.audit-field{margin:0 0 18px}
+.audit-field label,.audit-label,.audit-choice legend{display:block;font-weight:600;margin:0 0 6px}
+.audit-question{font-size:20px;line-height:1.35}
+.audit-main input[type=email],.audit-main input[type=text],.audit-main input[type=number],
+.audit-main textarea,.audit-main select{
+  display:block;width:100%;font:inherit;color:var(--ink);background:var(--field);border:1px solid rgba(140,200,255,.45);
+  border-radius:12px;padding:10px 12px;min-height:48px}
+.audit-main textarea{resize:vertical;line-height:1.5}
+.audit-main select{appearance:auto}
+.audit-main [aria-invalid=true]{border-color:var(--err);outline:1px solid var(--err)}
+.audit-choice{border:0;margin:0 0 18px;padding:0}
+.audit-choice legend{font-size:20px;line-height:1.35;padding:0;margin-bottom:10px}
+.audit-check{display:flex;gap:12px;align-items:flex-start;margin:0 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.audit-check input{width:22px;height:22px;margin:2px 0 0;flex:none;accent-color:var(--ai)}
+.audit-check label{flex:1;cursor:pointer}
+.audit-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.audit-error{color:var(--err);font-weight:600}
+.audit-info{color:var(--sw)}
+.audit-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.audit-chips .audit-label{flex-basis:100%;margin:0}
+.audit-chip{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);
+  background:transparent;color:var(--ink);cursor:pointer;text-align:left}
+.audit-chip:hover{border-color:var(--sw)}
+
+/* building */
+.audit-spinner{width:42px;height:42px;margin:18px 0;border-radius:50%;border:3px solid var(--line);border-top-color:var(--ai);
+  animation:audit-spin 1s linear infinite}
+@keyframes audit-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.audit-spinner{animation:none;border-top-color:var(--line)}}
+
+/* the map view: switch, caption, legend, then the 3D scene (scene.js) or the still SVG */
+.audit-scene:empty{display:none}
+.audit-scene{margin:18px 0}
+.audit-scene-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:0 0 8px}
+.audit-switch{display:inline-flex;padding:3px;border:1px solid var(--line);border-radius:999px;background:rgba(18,32,58,.8)}
+.audit-switch-btn{font:inherit;font-size:15px;font-weight:600;min-height:40px;padding:8px 16px;border:0;border-radius:999px;
+  background:transparent;color:var(--mut);cursor:pointer}
+.audit-switch-btn[aria-pressed=true]{background:var(--paper);color:var(--bg)}
+.audit-legend{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mut)}
+.audit-legend li{display:flex;gap:6px;align-items:center}
+.audit-scene-caption{margin:0 0 10px;color:var(--mut);font-size:15px}
+.audit-scene{position:relative}
+.audit-scene[data-view=loading] .audit-scene-view{min-height:180px}
+.audit-scene-view{position:relative;border-radius:18px;border:1px solid var(--line);
+  background:radial-gradient(120% 90% at 60% 35%,var(--bg2),var(--bg) 72%)}
+.audit-scene-view>svg,.audit-scene-canvas{border-radius:17px}
+.audit-scene-stage{overflow:visible}
+.audit-scene-stage{position:relative;width:100%;min-height:180px}
+.audit-scene-canvas{display:block;width:100%;height:100%}
+.audit-map-svg{display:block;width:100%;height:auto}
+.audit-scene-badges{position:absolute;inset:0;pointer-events:none}
+.audit-scene-badge{position:absolute;left:0;top:0;font-size:13px;font-weight:800;color:var(--ink);
+  font-variant-numeric:tabular-nums;text-shadow:0 1px 6px var(--bg)}
+.audit-scene-panel{position:absolute;left:0;top:0;z-index:3;width:min(280px,calc(100% - 16px));padding:12px 14px;
+  border:1px solid var(--line);border-radius:14px;background:rgba(12,22,38,.95);box-shadow:0 8px 30px rgba(0,0,0,.4);
+  font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.audit-scene-panel p{margin:0}
+.audit-scene-panel-title{font-weight:800}
+.audit-scene-panel-role{--k:var(--mut);font-weight:600;color:var(--k);display:flex;gap:8px;align-items:center;
+  margin:2px 0 6px!important}
+.audit-scene-panel-reason{color:var(--mut)}
+/* one button per step, for keyboard users: hidden until one has focus, then shown under the scene */
+.audit-scene-keys{list-style:none;margin:0;padding:0}
+.audit-scene-keys:not(:focus-within){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);
+  clip-path:inset(50%);white-space:nowrap}
+.audit-scene-keys:focus-within{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-top:1px solid var(--line)}
+.audit-scene-keys button{font:inherit;font-size:14px;min-height:36px;padding:6px 12px;border-radius:999px;
+  border:1px solid var(--line);background:rgba(12,22,38,.9);color:var(--ink);cursor:pointer}
+
+/* step list */
+.audit-steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.audit-step{--k:var(--mut);padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--k);border-radius:6px 16px 16px 6px;
+  background:rgba(18,32,58,.55);overflow-wrap:anywhere}
+.audit-step[data-role=rules],.audit-legend [data-role=rules],.audit-scene-panel-role[data-role=rules]{--k:var(--sw)}
+.audit-step[data-role=ai],.audit-legend [data-role=ai],.audit-scene-panel-role[data-role=ai]{--k:var(--ai)}
+.audit-step[data-role=person],.audit-legend [data-role=person],.audit-scene-panel-role[data-role=person]{--k:var(--pe)}
+.audit-legend li{--k:var(--mut)}
+.audit-step-head{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.audit-num{flex:none;font-weight:800;color:var(--k);font-variant-numeric:tabular-nums;min-width:1.4em}
+.audit-step-facts{margin:0;display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;font-size:15px}
+.audit-step-facts dt{color:var(--mut)}
+.audit-step-facts dd{margin:0}
+.audit-role{font-weight:600;color:var(--k);display:flex;gap:8px;align-items:center}
+.audit-shape{display:inline-block;width:12px;height:12px;flex:none;border:2px solid var(--k);background:transparent}
+:is(.audit-step,.audit-legend li,.audit-scene-panel-role)[data-role=rules] .audit-shape{border-radius:2px;background:rgba(140,200,255,.25)}
+:is(.audit-step,.audit-legend li,.audit-scene-panel-role)[data-role=ai] .audit-shape{transform:rotate(45deg) scale(.85);background:rgba(255,198,92,.25)}
+:is(.audit-step,.audit-legend li,.audit-scene-panel-role)[data-role=person] .audit-shape{border-radius:50%;background:rgba(255,159,191,.25)}
+:is(.audit-step,.audit-legend li,.audit-scene-panel-role)[data-role=verify] .audit-shape{border-radius:50%;border-style:dashed}
+.audit-quote{margin:10px 0 0}
+.audit-quote figcaption{font-size:13px;color:var(--mut);margin-bottom:2px}
+.audit-quote blockquote{margin:0;padding-left:12px;border-left:2px solid var(--line);font-style:italic;color:var(--mut)}
+@media (max-width:420px){
+  .audit-step-facts{grid-template-columns:1fr;gap:0}
+  .audit-step-facts dd{margin-bottom:6px}
+  .audit-actions .btn{flex:1 1 100%}
+}

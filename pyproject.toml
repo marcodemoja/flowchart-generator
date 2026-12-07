@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audit"
+version = "0.1.0"
+description = "AI process audit service"
+requires-python = ">=3.12"
+# Pinned to the versions the tests ran on (compatible releases only): the code relies on recent SDK
+# features (output_config, transform_schema) and on pydantic-settings parsing JSON lists.
+dependencies = [
+  "anthropic~=2.17.0",
+  "fastapi~=0.165.2",
+  "uvicorn~=0.56.0",
+  "pydantic~=2.14.4",
+  "pydantic-settings~=2.16.4",
+  "psycopg[binary,pool]~=3.3.9",
+  "psycopg-pool~=3.3.3",
+  "jinja2~=3.1.6",
+  "weasyprint~=70.0",
+  "itsdangerous~=2.2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest~=9.2.0", "httpx~=0.29.0"]
+
+[tool.setuptools]
+packages = ["audit"]
+
+[tool.setuptools.package-data]
+audit = ["schema.sql", "templates/*.html", "data/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
