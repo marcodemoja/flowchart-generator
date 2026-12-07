@@ -51,3 +51,4 @@ CREATE TABLE IF NOT EXISTS usage (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS usage_audit ON usage (audit_id);
+CREATE INDEX IF NOT EXISTS usage_created ON usage (created_at);  -- tokens_today runs before every AI call

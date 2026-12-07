@@ -74,7 +74,8 @@ def test_code_stored_hashed(store, mailer, settings):
     assert len(row.code_hash) == 64
 
 
-@pytest.mark.parametrize("email", ["x@mailinator.com", "x@sub.mailinator.com", "X@MAILINATOR.COM"])
+@pytest.mark.parametrize("email", ["x@mailinator.com", "x@sub.mailinator.com", "X@MAILINATOR.COM",
+                                   "x@yopmail.fr", "x@guerrillamailblock.com", "x@temp-mail.io"])
 def test_disposable_domain_refused(store, mailer, settings, email):
     assert err(ask, store, mailer, settings, email=email) == "disposable"
     assert mailer.sent == []
@@ -275,3 +276,11 @@ def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
     SmtpMailer(settings.model_copy(update=dict(smtp_port=587, **base))).send(to="a@x.it", subject="s", text="t")
     assert (made[0].kind, made[0].calls) == ("ssl", [("login", "u", "p"), "send"])
     assert (made[1].kind, made[1].calls) == ("plain", ["starttls", ("login", "u", "p"), "send"])
+
+
+def test_disposable_list_is_clean_and_not_tiny():
+    from audit.access import _disposable
+
+    domains = _disposable()
+    assert len(domains) >= 60
+    assert all("." in d and d == d.strip().lower() and not d.startswith("#") for d in domains)

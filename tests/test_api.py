@@ -845,6 +845,40 @@ def test_cleanup_deletes_reported_audits_after_twelve_months(client, llm, mailer
     assert not store.contact_exists("ana@acme.it")
 
 
+def test_partner_without_audits_falls_back_to_default_quota(cfg, store, llm, mailer, clock):
+    cfg = cfg.model_copy(update={"partners": {"np": {"name": "No Audits"}}})
+    client = TestClient(create_app(settings=cfg, store=store, llm=llm, mailer=mailer, clock=clock))
+    token = login(client, mailer, partner="np")
+    assert client.post("/access/code", json={"email": "ana@acme.it", "lang": "it"}).status_code == 204
+    code = re.search(r"\((\d{6})\)", mailer.sent[-1]["subject"]).group(1)
+    r = client.post("/access/verify", json={"email": "ana@acme.it", "code": code, "partner": "np"})
+    assert r.json()["audits_left"] == cfg.audits_per_email
+    audit_id = built_audit(client, llm, token)
+    assert client.get(f"/audits/{audit_id}", headers=auth(token)).json()["map"]["partner"] == "No Audits"
+
+
+@pytest.mark.parametrize("field,value", [("name", "Ana\r\nBcc: x@y.it"), ("company", "Acme\nSrl"),
+                                         ("company", "Acme\x00"), ("name", "Ana\tB")])
+def test_report_rejects_control_characters(client, llm, mailer, field, value):
+    token = login(client, mailer)
+    audit_id = built_audit(client, llm, token)
+    body = {"name": "Ana", "company": "Acme", "consent": True, field: value}
+    r = client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token))
+    assert (r.status_code, r.json()) == (422, {"error": "invalid_request"})
+
+
+def test_notification_subject_is_one_line():
+    from audit.api import one_line
+
+    assert one_line("Acme\r\nBcc: x@y.it") == "Acme Bcc: x@y.it"
+    assert one_line("Rossi & Figli Srl") == "Rossi & Figli Srl"
+
+
+def test_mail_from_required_with_smtp_host(cfg, store, llm):
+    with pytest.raises(RuntimeError, match="MAIL_FROM"):
+        create_app(settings=cfg.model_copy(update={"smtp_host": "smtp.test"}), store=store, llm=llm)
+
+
 # --- edge ---------------------------------------------------------------------------------------
 
 def test_length_limits_rejected(client, llm, mailer):
@@ -886,5 +920,6 @@ def test_create_app_refuses_without_api_key_or_mailer(cfg, store, llm, mailer):
         create_app(settings=cfg, store=store, mailer=mailer)
     with pytest.raises(RuntimeError):
         create_app(settings=cfg, store=store, llm=llm)
-    keyed = cfg.model_copy(update={"anthropic_api_key": "sk-test", "smtp_host": "smtp.test"})
+    keyed = cfg.model_copy(update={"anthropic_api_key": "sk-test", "smtp_host": "smtp.test",
+                                   "mail_from": "audit@example.test"})
     assert create_app(settings=keyed, store=store) is not None  # builds, sends nothing

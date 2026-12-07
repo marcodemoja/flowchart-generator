@@ -29,7 +29,8 @@ Required: `SESSION_SECRET`, `PUBLIC_BASE_URL`, `SITE_BASE_URL`, `NOTIFY_EMAIL`, 
 Optional: `DATABASE_URL` (empty = in-memory store, dev only), `ANTHROPIC_API_KEY`, `AUDIT_MODEL`
 (default `claude-sonnet-5-5`), `ALLOWED_ORIGINS` (JSON list), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
 `SMTP_PASSWORD`, `MAIL_FROM`, `AUDITS_PER_EMAIL`, `PARTNERS` (JSON dict), `MAX_QUESTIONS`,
-`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`.
+`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`.
+`MAIL_FROM` is required as soon as `SMTP_HOST` is set (the service refuses to start without it).
 
 ## Operations notes
 

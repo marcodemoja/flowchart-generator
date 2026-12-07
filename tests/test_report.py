@@ -226,3 +226,43 @@ def test_pdf_bytes_start_with_pdf_header(settings):
     m, f = make()
     pdf = report_pdf(html_for(m, f, settings))
     assert pdf.startswith(b"%PDF")
+
+
+def _with_hours(m, today, expected, cautious):
+    n = m.numbers.model_copy(update={"hours_today": today, "hours_after_expected": expected,
+                                     "hours_after_cautious": cautious})
+    return m.model_copy(update={"numbers": n})
+
+
+@pytest.mark.parametrize("lang,today,after", [
+    ("it", "Ore al mese oggi: meno di 1 ora", "Con l'AI: meno di 1 ora al mese"),
+    ("en", "Hours per month today: less than 1 hour", "With AI: less than 1 hour per month"),
+])
+def test_hours_below_one_say_less_than_one_hour(settings, lang, today, after):
+    m, f = make(lang=lang, f=facts(volume=1, minutes=5))
+    assert m.numbers.hours_today < 1
+    html = html_for(m, f, settings)
+    assert escape(today) in html and escape(after) in html
+    for zero in ("oggi: 0", "today: 0", "tra 0", "between 0", " 0 ore", " 0 hours"):
+        assert zero not in html
+
+
+def test_expected_hours_below_one_give_an_upper_bound(settings):
+    m, f = make()
+    m = _with_hours(m, today=10.2, expected=0.4, cautious=2.6)
+    html = html_for(m, f, settings)
+    assert escape("Con l'AI: fino a 3 ore al mese") in html
+    assert "tra 0" not in html
+    m = _with_hours(m, today=10.2, expected=1.0, cautious=2.6)
+    assert escape("Con l'AI: tra 1 e 3 ore al mese") in html_for(m, f, settings)
+
+
+def test_report_table_has_quote_column_escaped(settings):
+    steps = steps_b()
+    steps[1] = steps[1].model_copy(update={"quote": "<b>guardiamo il listino</b>"})
+    m, f = make(steps=steps)
+    html = html_for(m, f, settings)
+    head = re.search(r"<thead>.*?</thead>", html, re.S).group(0)
+    assert escape(t("it", "quote_label")) in head and t("it", "quote_label") == "Dalle tue parole"
+    row = re.search(r'<tr[^>]*data-step="s2".*?</tr>', html, re.S).group(0)
+    assert escape("<b>guardiamo il listino</b>") in row and "<b>guardiamo" not in row

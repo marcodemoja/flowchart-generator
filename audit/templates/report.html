@@ -18,6 +18,7 @@ th { font-size: 9pt; color: #4A5870; }
 tr { page-break-inside: avoid; }
 section { page-break-inside: avoid; }
 ul { margin: 1mm 0; padding-left: 5mm; }
+td.quote { font-style: italic; color: #4A5870; }
 .small { color: #4A5870; font-size: 9.5pt; }
 </style>
 </head>
@@ -32,9 +33,9 @@ ul { margin: 1mm 0; padding-left: 5mm; }
 
 <section><h2>{{ t("h_steps") }}</h2>
 <table>
-<thead><tr><th>#</th><th>{{ t("col_step") }}</th><th>{{ t("col_role") }}</th><th>{{ t("col_check") }}</th><th>{{ t("col_ai_help") }}</th><th>{{ t("col_reason") }}</th></tr></thead>
+<thead><tr><th>#</th><th>{{ t("col_step") }}</th><th>{{ t("col_role") }}</th><th>{{ t("col_check") }}</th><th>{{ t("col_ai_help") }}</th><th>{{ t("col_reason") }}</th><th>{{ t("quote_label") }}</th></tr></thead>
 <tbody>
-{% for r in rows %}<tr data-step="{{ r.id }}"><td>{{ r.n }}</td><td>{{ r.title }}</td><td>{{ r.role }}</td><td>{{ r.check }}</td><td>{{ r.ai_help }}</td><td>{{ r.reason }}</td></tr>
+{% for r in rows %}<tr data-step="{{ r.id }}"><td>{{ r.n }}</td><td>{{ r.title }}</td><td>{{ r.role }}</td><td>{{ r.check }}</td><td>{{ r.ai_help }}</td><td>{{ r.reason }}</td><td class="quote">{{ r.quote }}</td></tr>
 {% endfor %}</tbody>
 </table></section>
 

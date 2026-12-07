@@ -140,9 +140,14 @@ def read_session(token: str, *, settings: Settings, now: datetime) -> Session:
     return Session(email=email, partner=partner)
 
 
+def quota_for(partner: str | None, settings: Settings) -> int:
+    """Built maps allowed: the partner's "audits", else AUDITS_PER_EMAIL (also for a partner entry
+    without "audits")."""
+    entry = settings.partners.get(partner) if partner is not None else None
+    if isinstance(entry, dict) and isinstance(entry.get("audits"), int):
+        return entry["audits"]
+    return settings.audits_per_email
+
+
 def audits_left(email: str, partner: str | None, *, store: Store, settings: Settings) -> int:
-    if partner is not None and partner in settings.partners:
-        quota = settings.partners[partner]["audits"]
-    else:
-        quota = settings.audits_per_email
-    return max(0, quota - store.audits_used(email))
+    return max(0, quota_for(partner, settings) - store.audits_used(email))

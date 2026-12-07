@@ -83,6 +83,24 @@
     return list;
   }
 
+  // Python's round() (half to even), so the page and the report show the same figures.
+  function pyRound(v) {
+    const f = Math.floor(v);
+    if (Math.abs(v - f - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
+    return Math.round(v);
+  }
+
+  // Hours today and after, never "0 hours" (same rule as report.hour_lines).
+  function hourLines(n, S) {
+    const today = n.hours_today < 1 ? S.n_hours_today_lt1 : fmt(S.n_hours_today, { n: pyRound(n.hours_today) });
+    const low = n.hours_after_expected, high = n.hours_after_cautious;
+    let after;
+    if (high < 1) after = S.n_hours_after_lt1;
+    else if (low < 1) after = fmt(S.n_hours_after_upto, { high: pyRound(high) });
+    else after = fmt(S.n_hours_after, { low: pyRound(low), high: pyRound(high) });
+    return [today, after];
+  }
+
   function section(root, title, cls) {
     const s = el('section', { className: 'audit-block' + (cls ? ' ' + cls : '') });
     s.appendChild(el('h2', null, title));
@@ -120,18 +138,12 @@
     const n = map.numbers;
     if (n) {
       const ul = el('ul', { className: 'audit-plain-list' });
-      // Python's round() (half to even), so the page and the report show the same figures.
-      const r = (v) => {
-        const f = Math.floor(v);
-        if (Math.abs(v - f - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
-        return Math.round(v);
-      };
+      const r = pyRound;
       [
         fmt(S.n_cases_week, { n: r(n.volume_per_week) }),
         fmt(S.n_minutes_case, { n: r(n.minutes_per_case) }),
         fmt(S.n_cases_month, { n: r(n.cases_per_month) }),
-        fmt(S.n_hours_today, { n: r(n.hours_today) }),
-        fmt(S.n_hours_after, { low: r(n.hours_after_expected), high: r(n.hours_after_cautious) }),
+        ...hourLines(n, S),
         fmt(S.n_person_share, { n: r(n.person_cases_share * 100) }),
       ].forEach((line) => ul.appendChild(el('li', null, line)));
       numbers.appendChild(ul);
@@ -165,6 +177,6 @@
     return scene;
   }
 
-  window.AuditRender = { renderMap, renderResult, fmt, roleLabel, checkLabel, aiHelpLabel };
+  window.AuditRender = { renderMap, renderResult, fmt, roleLabel, checkLabel, aiHelpLabel, hourLines };
   window.renderMap = renderMap;
 })();

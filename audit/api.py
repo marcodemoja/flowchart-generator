@@ -6,6 +6,7 @@ that created them; anything else answers 404.
 import hmac
 import logging
 import secrets
+import unicodedata
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -17,7 +18,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from audit import access
@@ -87,10 +88,26 @@ class ExampleBody(BaseModel):
     example_text: str = Field(max_length=6000)
 
 
+def _has_control(text: str) -> bool:
+    return any(unicodedata.category(ch) == "Cc" for ch in text)
+
+
+def one_line(text: str) -> str:
+    """Control characters (CR/LF included) replaced by spaces: safe for a mail header."""
+    return " ".join("".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in text).split())
+
+
 class ReportBody(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     company: str = Field(min_length=1, max_length=120)
     consent: Literal[True]
+
+    @field_validator("name", "company")
+    @classmethod
+    def _one_line(cls, v: str) -> str:
+        if _has_control(v):  # CR/LF would break the notification's Subject header
+            raise ValueError("control characters are not allowed")
+        return v
 
 
 # --- helpers ------------------------------------------------------------------------------------
@@ -118,9 +135,7 @@ def _question(state: AuditState) -> dict | None:
 
 
 def _quota(session: Session, settings: Settings) -> int:
-    if session.partner is not None and session.partner in settings.partners:
-        return settings.partners[session.partner]["audits"]
-    return settings.audits_per_email
+    return access.quota_for(session.partner, settings)
 
 
 def _partner_name(code: str | None, settings: Settings) -> str | None:
@@ -148,6 +163,8 @@ def create_app(
         if not settings.anthropic_api_key:
             raise RuntimeError("ANTHROPIC_API_KEY is not set")
         llm = AnthropicLLM(settings, BudgetMeter(store, settings))
+    if settings.smtp_host and not settings.mail_from.strip():
+        raise RuntimeError("MAIL_FROM is not set: it is required when SMTP_HOST is set")
     if mailer is None:
         if not settings.smtp_host:
             raise RuntimeError("SMTP_HOST is not set")
@@ -388,7 +405,7 @@ def create_app(
             return Response(status_code=202)
         try:
             mailer.send(
-                to=settings.notify_email, subject=t("it", "notify_subject", company=company),
+                to=settings.notify_email, subject=t("it", "notify_subject", company=one_line(company)),
                 text=t("it", "notify_body", email=row.email, name=name, company=company,
                        partner=_partner_name(row.partner, settings) or t("it", "no_partner"),
                        link=link, finding=m.main_finding),

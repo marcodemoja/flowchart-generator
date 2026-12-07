@@ -98,6 +98,21 @@ def _num(v) -> int:
     return round(v)
 
 
+def hour_lines(lang, n) -> list[str]:
+    """Hours today and after, never "0 hours": below 1 hour says "less than 1 hour" (same rule as
+    render.js hourLines)."""
+    today = (t(lang, "n_hours_today_lt1") if n.hours_today < 1
+             else t(lang, "n_hours_today", n=_num(n.hours_today)))
+    low, high = n.hours_after_expected, n.hours_after_cautious
+    if high < 1:
+        after = t(lang, "n_hours_after_lt1")
+    elif low < 1:
+        after = t(lang, "n_hours_after_upto", high=_num(high))
+    else:
+        after = t(lang, "n_hours_after", high=_num(high), low=_num(low))
+    return [today, after]
+
+
 def _risks(m: ProcessMap) -> list[str]:
     lang, risks = m.lang, []
     for s in m.steps:
@@ -134,8 +149,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
             t(lang, "n_cases_week", n=_num(n.volume_per_week)),
             t(lang, "n_minutes_case", n=_num(n.minutes_per_case)),
             t(lang, "n_cases_month", n=_num(n.cases_per_month)),
-            t(lang, "n_hours_today", n=_num(n.hours_today)),
-            t(lang, "n_hours_after", high=_num(n.hours_after_cautious), low=_num(n.hours_after_expected)),
+            *hour_lines(lang, n),
             t(lang, "n_person_share", n=_num(n.person_cases_share * 100)),
         ]
     data = []
@@ -144,7 +158,8 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
     if facts.document_types:
         data.append(t(lang, "data_documents", items=", ".join(facts.document_types)))
     rows = [{"id": s.id, "n": i + 1, "title": s.title, "role": _role_label(lang, s),
-             "check": _check_label(lang, s), "ai_help": _ai_help_label(lang, s), "reason": s.reason} for i, s in enumerate(m.steps)]
+             "check": _check_label(lang, s), "ai_help": _ai_help_label(lang, s), "reason": s.reason,
+             "quote": s.quote} for i, s in enumerate(m.steps)]
     first = _first_step(m, facts)
     ctx = dict(
         lang=lang, t=lambda k, **kw: t(lang, k, **kw), notice=notice, name=name, company=company,
