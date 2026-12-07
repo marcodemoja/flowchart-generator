@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{{ t("report_title") }}</title>
+<style>
+@page { size: A4; margin: 18mm 16mm; }
+body { font-family: Helvetica, Arial, sans-serif; color: #1B2535; background: #FFFFFF; font-size: 10.5pt; line-height: 1.45; }
+h1 { font-size: 20pt; margin: 0 0 2mm; color: #0C1626; }
+h2 { font-size: 13pt; margin: 7mm 0 2mm; color: #0C1626; border-bottom: 1px solid #C9D3E0; padding-bottom: 1mm; }
+.for { color: #4A5870; margin: 0 0 5mm; }
+.notice { background: #EEF3FA; border-left: 3px solid #4A90D9; padding: 3mm 4mm; margin: 4mm 0; }
+.finding { font-size: 12.5pt; }
+.map svg { width: 100%; height: auto; display: block; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; vertical-align: top; padding: 1.5mm 2mm; border-bottom: 1px solid #DCE3EE; }
+th { font-size: 9pt; color: #4A5870; }
+tr { page-break-inside: avoid; }
+section { page-break-inside: avoid; }
+ul { margin: 1mm 0; padding-left: 5mm; }
+.small { color: #4A5870; font-size: 9.5pt; }
+</style>
+</head>
+<body>
+<h1>{{ t("report_title") }}</h1>
+<p class="for">{{ t("report_for", name=name, company=company) }}</p>
+<p class="notice">{{ notice }}</p>
+
+<section class="finding-section"><h2>{{ t("h_finding") }}</h2><p class="finding">{{ finding }}</p></section>
+
+<section class="map"><h2>{{ t("h_map") }}</h2>{{ svg }}</section>
+
+<section><h2>{{ t("h_steps") }}</h2>
+<table>
+<thead><tr><th>#</th><th>{{ t("col_step") }}</th><th>{{ t("col_role") }}</th><th>{{ t("col_check") }}</th><th>{{ t("col_reason") }}</th></tr></thead>
+<tbody>
+{% for r in rows %}<tr data-step="{{ r.id }}"><td>{{ r.n }}</td><td>{{ r.title }}</td><td>{{ r.role }}</td><td>{{ r.check }}</td><td>{{ r.reason }}</td></tr>
+{% endfor %}</tbody>
+</table></section>
+
+<section class="numbers"><h2>{{ t("h_numbers") }}</h2>
+{% if figures %}<ul>{% for f in figures %}<li>{{ f }}</li>{% endfor %}</ul>
+<p class="small">{{ t("expected_after_monitoring") }}</p>
+{% else %}<p>{{ t("no_numbers") }}</p>{% endif %}</section>
+
+<section><h2>{{ t("h_build") }}</h2><p>{{ t("build_size_line", size=size) }}</p>
+<h2>{{ t("h_buy_build") }}</h2>
+<p>{{ t("buy_intro") }}</p>
+<ul class="buy">{% for b in buy %}<li>{{ b }}</li>{% else %}<li>{{ t("none_listed") }}</li>{% endfor %}</ul>
+<p>{{ t("build_intro") }}</p>
+<ul class="build">{% for b in build %}<li>{{ b }}</li>{% else %}<li>{{ t("none_listed") }}</li>{% endfor %}</ul></section>
+
+<section class="missing"><h2>{{ t("h_missing") }}</h2>
+<p>{% if missing %}{{ missing }}{% else %}{{ t("none_listed") }}{% endif %}</p></section>
+
+<section class="data"><h2>{{ t("h_data") }}</h2>
+{% if data %}<ul>{% for d in data %}<li>{{ d }}</li>{% endfor %}</ul>{% else %}<p>{{ t("data_none") }}</p>{% endif %}</section>
+
+<section class="risks"><h2>{{ t("h_risks") }}</h2><ul>{% for r in risks %}<li>{{ r }}</li>{% endfor %}</ul></section>
+
+<section class="first-step"><h2>{{ t("h_first_step") }}</h2>
+{% if first %}<p>{{ t("first_step_intro", title=first) }} {{ t("first_step_saves") }}</p>
+{% else %}<p>{{ t("first_step_none") }}</p>{% endif %}</section>
+
+<p>{{ t("extendable") }}</p>
+<p class="notice">{{ notice }}</p>
+<p>{{ t("contact", email=email) }}</p>
+</body>
+</html>

@@ -62,3 +62,14 @@ def compute_build(facts: Facts, steps: list[Step]) -> Build:
     buy = [s.id for s in counted if s.judgement is not None and s.judgement.ready_made]
     build = [s.id for s in counted if s.id not in buy]
     return Build(points=points, size=size, buy_step_ids=buy, build_step_ids=build)
+
+
+def saved_minutes_per_case(facts: Facts, steps: list[Step]) -> dict[str, float]:
+    """Minutes per case saved at each step (today minus expected after); 0 for all when minutes are unknown."""
+    minutes = _positive(facts.minutes_per_case)
+    if minutes is None:
+        return {s.id: 0.0 for s in steps}
+    return {
+        s.id: minutes * frac * s.applies_to_share * (1 - _remaining(s))
+        for s, frac in zip(steps, _fractions(steps))
+    }

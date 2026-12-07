@@ -109,3 +109,15 @@ def test_unknown_systems_count_zero():
     assert b.points == 5
     b2 = compute_build(Facts(), steps_b())
     assert b2.points == 5
+
+
+def test_saved_minutes_per_case():
+    from audit.numbers import saved_minutes_per_case
+    steps = steps_b()
+    saved = saved_minutes_per_case(facts(30, 35), steps)
+    assert set(saved) == {s.id for s in steps}
+    assert all(v >= 0 for v in saved.values())
+    n = compute_numbers(facts(30, 35), steps)
+    total = sum(saved.values()) * 30 * WEEKS_PER_MONTH / 60
+    assert total == pytest.approx(n.hours_today - n.hours_after_expected)
+    assert set(saved_minutes_per_case(facts("unknown", "unknown"), steps).values()) == {0.0}

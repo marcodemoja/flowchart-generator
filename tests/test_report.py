@@ -1,0 +1,176 @@
+import re
+from markupsafe import escape
+
+import pytest
+
+from audit.config import Settings
+from audit.i18n import t
+from audit.numbers import compute_build, compute_numbers
+from audit.report import map_svg, report_html, report_pdf
+from audit.roles import assign_role
+from audit.schemas import Facts, Judgement, ProcessMap, Step
+
+
+def J(**kw):
+    base = dict(input="structured", criteria="rules", error_cost="low", authority=False, ready_made=False)
+    return Judgement(**{**base, **kw})
+
+
+def step(id, weight, title=None, to_verify=False, **jkw):
+    if to_verify:
+        return Step(id=id, title=title or id, quote="q", weight=weight, applies_to_share=1.0,
+                    judgement=None, role=None, reason="r", to_verify=True)
+    j = J(**jkw)
+    return Step(id=id, title=title or id, quote="q", weight=weight, applies_to_share=1.0,
+                judgement=j, role=assign_role(j), reason="because")
+
+
+def steps_b():
+    return [
+        step("s1", 6, "Read the request", input="free", error_cost="high"),
+        step("s2", 5, "Look up prices"),
+        step("s3", 8, "Write the quote", ready_made=True),
+        step("s4", 3, "Approve discounts", authority=True),
+        step("s5", 8, "Send the quote"),
+        step("s6", 5, "Chase the client"),
+    ]
+
+
+def facts(volume=30, minutes=35):
+    return Facts(volume_per_week=volume, minutes_per_case=minutes, systems=["email", "price list"],
+                 document_types=["quote"], errors="SECRET-ERROR-TEXT")
+
+
+def make(steps=None, f=None, lang="it", partner=None, numbers=True, **kw):
+    steps = steps or steps_b()
+    f = f or facts()
+    return ProcessMap(audit_id="a1", lang=lang, main_finding="Most time goes into the quotes.", steps=steps,
+                      numbers=compute_numbers(f, steps) if numbers else None,
+                      build=compute_build(f, steps), missing=["delay_cost"], partner=partner, **kw), f
+
+
+def html_for(m, f, settings, **kw):
+    return report_html(m, name="Anna", company="Rossi Srl", settings=settings, facts=f, **kw)
+
+
+def test_estimate_notice_at_top_and_bottom(settings):
+    m, f = make()
+    html = html_for(m, f, settings)
+    assert html.count(escape(t("it", "estimate_notice"))) == 2
+
+
+def test_partner_notice_names_partner(settings):
+    m, f = make(partner="2m")
+    s = settings.model_copy(update={"partners": {"2m": {"name": "2M Edizioni", "audits": 5}}})
+    html = html_for(m, f, s)
+    assert html.count(escape(t("it", "estimate_notice_partner", partner="2M Edizioni"))) == 2
+
+
+@pytest.mark.parametrize("lang", ["it", "en"])
+def test_no_euro_sign_anywhere(settings, lang):
+    m, f = make(lang=lang)
+    html = html_for(m, f, settings)
+    assert "€" not in html and "EUR" not in html
+
+
+def test_visitor_text_is_escaped(settings):
+    evil = "<script>alert(1)</script>"
+    steps = steps_b()
+    steps[0] = steps[0].model_copy(update={"title": evil})
+    m, f = make(steps=steps)
+    html = html_for(m, f, settings)
+    assert evil not in html and "<script" not in html
+    assert escape(evil) in html
+    svg = map_svg(m)
+    assert evil not in svg and "&lt;script&gt;" in svg
+
+
+def test_hours_shown_as_range_cautious_to_expected(settings):
+    m, f = make()
+    n = m.numbers
+    html = html_for(m, f, settings)
+    high, low = round(n.hours_after_cautious), round(n.hours_after_expected)
+    assert high >= low
+    assert t("it", "n_hours_after", high=high, low=low) in html
+    assert t("it", "n_hours_today", n=round(n.hours_today)) in html
+    assert escape(t("it", "expected_after_monitoring")) in html
+    assert t("it", "n_cases_month", n=round(n.cases_per_month)) in html
+    assert "SECRET-ERROR-TEXT" not in html
+
+
+def test_map_without_numbers_shows_no_numbers_text_and_no_zero_hours(settings):
+    f = facts("unknown", "unknown")
+    m, f = make(f=f, numbers=False)
+    html = html_for(m, f, settings)
+    assert t("it", "no_numbers") in html
+    assert t("it", "n_hours_today", n=0) not in html
+    assert "Ore al mese" not in html
+
+
+def test_to_verify_step_has_label_and_no_role(settings):
+    steps = steps_b()
+    steps[1] = step("s2", 5, "Look up prices", to_verify=True)
+    m, f = make(steps=steps)
+    html = html_for(m, f, settings)
+    assert t("it", "to_verify") in html
+    row = re.search(r"<tr[^>]*data-step=\"s2\".*?</tr>", html, re.S).group(0)
+    for k in ("role_rules", "role_ai", "role_person"):
+        assert t("it", k) not in row
+    assert t("it", "to_verify") in row
+
+
+def test_buy_and_build_sections(settings):
+    m, f = make()
+    assert m.build.buy_step_ids == ["s3"]
+    html = html_for(m, f, settings)
+    buy = re.search(r'<ul class="buy">(.*?)</ul>', html, re.S).group(1)
+    build = re.search(r'<ul class="build">(.*?)</ul>', html, re.S).group(1)
+    assert "Write the quote" in buy and "Write the quote" not in build
+    assert "Read the request" in build
+    assert t("it", "medium") in html or t("it", "small") in html
+
+
+def test_svg_has_one_shape_per_step():
+    steps = steps_b()
+    steps[1] = step("s2", 5, "V", to_verify=True)
+    m, _ = make(steps=steps)
+    svg = map_svg(m)
+    roles = [s.role.main if s.role else None for s in steps]
+    assert svg.count("<rect") - 1 == roles.count("rules")  # one background rect
+    assert svg.count("<polygon") == roles.count("ai")
+    assert svg.count("<circle") == roles.count("person") + 1
+    assert svg.count("stroke-dasharray") == 1
+    assert 'role="img"' in svg and "<title>" in svg and "#0C1626" in svg
+
+
+def test_svg_wraps_at_six_per_row():
+    steps = [step(f"s{i}", 1, f"Step {i}") for i in range(8)]
+    m, _ = make(steps=steps)
+    svg = map_svg(m)
+    ys = {y for y in re.findall(r'data-row="(\d+)"', svg)}
+    assert ys == {"0", "1"}
+
+
+def test_first_step_is_largest_saving_build_step(settings):
+    m, f = make()
+    html = html_for(m, f, settings)
+    sec = re.search(r'<section class="first-step">(.*?)</section>', html, re.S).group(1)
+    assert t("it", "first_step_none") not in sec
+    assert any(s.title in sec for s in m.steps if s.id in m.build.build_step_ids)
+
+
+def test_english_report_has_english_text(settings):
+    m, f = make(lang="en")
+    html = html_for(m, f, settings)
+    assert t("en", "extendable") in html and t("it", "extendable") not in html
+    assert "notify@example.test" in html
+
+
+def test_pdf_bytes_start_with_pdf_header(settings):
+    try:
+        import weasyprint  # noqa: F401
+    except OSError:
+        pytest.skip("WeasyPrint native libraries missing")
+    m, f = make()
+    pdf = report_pdf(html_for(m, f, settings))
+    assert pdf.startswith(b"%PDF")
