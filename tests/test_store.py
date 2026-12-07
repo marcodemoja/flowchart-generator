@@ -301,3 +301,13 @@ def test_store_satisfies_budget_meter(store, settings):
     meter.check("a1")
     meter.record("a1", 10)
     assert store.get_usage("a1").calls == 1
+
+
+def test_delete_code_removes_only_that_code(store, clock):
+    exp = clock.now + timedelta(minutes=15)
+    store.delete_code("a@b.it", "h1")  # nothing there: no error
+    store.save_code("a@b.it", "h1", exp, "1.1.1.1")
+    store.save_code("a@b.it", "h2", exp, "1.1.1.1")
+    store.delete_code("A@b.it", "h2")
+    assert store.get_code("a@b.it").code_hash == "h1"
+    assert store.codes_sent_today(email="a@b.it") == 1

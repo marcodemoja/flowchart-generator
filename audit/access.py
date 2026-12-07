@@ -26,7 +26,8 @@ CODES_PER_IP_PER_DAY = 10
 SESSION_MAX_AGE = timedelta(days=7)
 MAX_EMAIL_LENGTH = 254
 
-_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
+_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
+_EMAIL = re.compile(r"[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
 class AccessError(Exception):
@@ -59,14 +60,10 @@ def _disposable() -> frozenset[str]:
 def normalize_email(email: str) -> str:
     """Strip + lowercase and validate; raises AccessError("invalid_email")."""
     e = email.strip().lower()
-    if len(e) > MAX_EMAIL_LENGTH or e.count("@") != 1:
+    if len(e) > MAX_EMAIL_LENGTH or not _EMAIL.fullmatch(e):
         raise AccessError("invalid_email")
-    local, domain = e.split("@")
-    labels = domain.split(".")
-    if (
-        not local or any(c.isspace() for c in local) or "." not in domain
-        or not all(_LABEL.match(label) for label in labels)
-    ):
+    domain = e.split("@")[1]
+    if not all(_LABEL.fullmatch(label) for label in domain.split(".")):
         raise AccessError("invalid_email")
     return e
 
@@ -94,10 +91,16 @@ def request_code(
         raise AccessError("too_many_codes")
     rng = rng or secrets.SystemRandom()
     code = f"{rng.randrange(10**6):06d}"
-    store.save_code(e, _hash_code(e, code, settings.session_secret), now + CODE_TTL, ip)
-    mailer.send(
-        to=e, subject=t(lang, "code_subject", code=code), text=t(lang, "code_body", code=code)
-    )
+    code_hash = _hash_code(e, code, settings.session_secret)
+    store.save_code(e, code_hash, now + CODE_TTL, ip)
+    try:
+        mailer.send(
+            to=e, subject=t(lang, "code_subject", code=code),
+            text=t(lang, "code_body", code=code),
+        )
+    except Exception:
+        store.delete_code(e, code_hash)  # a failed send must not use up a daily code
+        raise
 
 
 def _serializer(settings: Settings) -> URLSafeTimedSerializer:
@@ -112,16 +115,14 @@ def verify_code(
     row = store.get_code(e)
     if row is None:
         raise AccessError("wrong_code")
-    if row.attempts >= MAX_ATTEMPTS:
-        raise AccessError("too_many_attempts")
     if now >= row.expires_at:
         raise AccessError("expired")
-    expected = row.code_hash
+    count = store.bump_attempts(e)  # atomic: at most MAX_ATTEMPTS comparisons per code
+    if count > MAX_ATTEMPTS:
+        raise AccessError("too_many_attempts")
     given = _hash_code(e, code.strip(), settings.session_secret)
-    if not hmac.compare_digest(expected, given):
-        if store.bump_attempts(e) >= MAX_ATTEMPTS:
-            raise AccessError("too_many_attempts")
-        raise AccessError("wrong_code")
+    if not hmac.compare_digest(row.code_hash, given):
+        raise AccessError("too_many_attempts" if count == MAX_ATTEMPTS else "wrong_code")
     store.exhaust_code(e, MAX_ATTEMPTS)  # a code works once
     p = partner if partner in settings.partners else None
     store.upsert_contact(e, p)

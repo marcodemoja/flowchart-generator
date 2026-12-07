@@ -83,7 +83,7 @@ def test_disposable_domain_refused(store, mailer, settings, email):
 @pytest.mark.parametrize(
     "email",
     ["a@b", "no-at-sign", "a" * 300 + "@x.it", "@x.it", "a@@x.it", "a@x..it", "a@-.it", "a b@x.it",
-     "a@x_y.it"],
+     "a@x_y.it", "a@x\n.it", "a,b@x.it", "a<b@x.it"],
 )
 def test_invalid_email_refused(store, mailer, settings, email):
     assert err(ask, store, mailer, settings, email=email) == "invalid_email"
@@ -211,3 +211,67 @@ def test_build_message_with_html_and_attachment():
 def test_build_message_plain_only():
     msg = build_message(sender="a@x.it", to="b@y.it", subject="S", text="plain")
     assert not msg.is_multipart()
+
+
+def test_failed_send_frees_the_daily_code(store, settings):
+    class Boom:
+        def send(self, **kw):
+            raise RuntimeError("smtp down")
+
+    for _ in range(4):
+        with pytest.raises(RuntimeError):
+            request_code("mario@x.it", "it", "1.1.1.1", store=store, mailer=Boom(),
+                         settings=settings, now=NOW)
+    assert store.codes_sent_today(email="mario@x.it") == 0
+    assert store.get_code("mario@x.it") is None
+
+
+def test_at_most_five_comparisons_per_code(store, mailer, settings, monkeypatch):
+    import audit.access as access
+
+    ask(store, mailer, settings)
+    good = last_code(mailer)
+    calls = []
+    real = access.hmac.compare_digest
+    monkeypatch.setattr(access.hmac, "compare_digest", lambda a, b: calls.append(1) or real(a, b))
+    for _ in range(10):
+        err(verify, store, settings, "000000" if good != "000000" else "111111")
+    assert len(calls) == 5
+    assert err(verify, store, settings, good) == "too_many_attempts"
+    assert len(calls) == 5
+
+
+def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
+    import smtplib
+
+    from audit.mailer import SmtpMailer
+
+    made = []
+
+    class FakeSmtp:
+        def __init__(self, kind):
+            self.kind, self.calls = kind, []
+            made.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self):
+            self.calls.append("starttls")
+
+        def login(self, u, p):
+            self.calls.append(("login", u, p))
+
+        def send_message(self, msg):
+            self.calls.append("send")
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: FakeSmtp("ssl"))
+    monkeypatch.setattr(smtplib, "SMTP", lambda *a, **k: FakeSmtp("plain"))
+    base = dict(smtp_host="h", smtp_user="u", smtp_password="p", mail_from="f@x.it")
+    SmtpMailer(settings.model_copy(update=dict(smtp_port=465, **base))).send(to="a@x.it", subject="s", text="t")
+    SmtpMailer(settings.model_copy(update=dict(smtp_port=587, **base))).send(to="a@x.it", subject="s", text="t")
+    assert (made[0].kind, made[0].calls) == ("ssl", [("login", "u", "p"), "send"])
+    assert (made[1].kind, made[1].calls) == ("plain", ["starttls", ("login", "u", "p"), "send"])

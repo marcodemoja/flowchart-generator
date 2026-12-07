@@ -71,6 +71,7 @@ class Store(Protocol):
     def save_code(self, email: str, code_hash: str, expires_at: datetime, ip: str) -> None: ...
     def get_code(self, email: str) -> CodeRow | None: ...
     def bump_attempts(self, email: str) -> int: ...
+    def delete_code(self, email: str, code_hash: str) -> None: ...
     def exhaust_code(self, email: str, attempts: int) -> None: ...  # raise attempts to at least `attempts`
     def codes_sent_today(self, *, email: str | None = None, ip: str | None = None) -> int: ...
     def upsert_contact(self, email: str, partner: str | None) -> None: ...
@@ -128,6 +129,13 @@ class MemoryStore:
                 return 0
             row["attempts"] += 1
             return row["attempts"]
+
+    def delete_code(self, email, code_hash):
+        with self._lock:
+            e = _norm(email)
+            self._codes = [
+                c for c in self._codes if not (c["email"] == e and c["code_hash"] == code_hash)
+            ]
 
     def exhaust_code(self, email, attempts):
         with self._lock:
@@ -359,6 +367,11 @@ class PgStore:
             (_norm(email),),
         )
         return row[0] if row else 0
+
+    def delete_code(self, email, code_hash):
+        self._exec(
+            "DELETE FROM codes WHERE email = %s AND code_hash = %s", (_norm(email), code_hash)
+        )
 
     def exhaust_code(self, email, attempts):
         self._exec(
