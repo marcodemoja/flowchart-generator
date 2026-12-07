@@ -123,7 +123,14 @@ async function mockApi(page, opts = {}) {
   return state;
 }
 
-async function login(page, email = 'ana@acme.it') {
+// Start page -> process screen (or the email screen, for an emailed link).
+async function begin(page) {
+  await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
+  await page.getByRole('button', { name: 'Inizia', exact: true }).click();
+}
+
+async function confirmEmail(page, email = 'ana@acme.it') {
+  await page.getByRole('heading', { level: 1, name: 'Conferma la tua email' }).waitFor();
   await page.getByLabel('La tua email di lavoro').fill(email);
   await page.getByRole('button', { name: 'Mandami il codice' }).click();
   await page.getByLabel('Codice di 6 cifre').fill('123456');
@@ -137,7 +144,14 @@ async function describeProcess(page) {
     'Riceviamo richieste di preventivo via email, le ricopiamo nel gestionale e calcoliamo il prezzo dal listino.');
   await page.getByLabel('Settore').fill('Distribuzione');
   await page.getByLabel("Dimensione dell'azienda").selectOption('10-49');
-  await page.getByRole('button', { name: 'Inizia le domande' }).click();
+  await page.getByRole('button', { name: 'Continua', exact: true }).click();
+}
+
+// The new order: start -> process -> email -> code (then the audit starts on its own).
+async function startAudit(page) {
+  await begin(page);
+  await describeProcess(page);
+  await confirmEmail(page);
 }
 
 async function seedSession(context) {
@@ -156,20 +170,39 @@ test('visitor completes an audit on a phone viewport', async () => {
   await page.goto(`${base}/it/dove-serve-ai/?p=acme`);
   await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
   await page.screenshot({ path: '/tmp/audit-start-phone.png', fullPage: true });
+  assert.equal(await page.locator('#audit-email').isVisible(), false, 'no email on the start page');
 
-  await login(page);
+  // Process first, with no session and no API call
+  await begin(page);
+  await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1');
+  await page.screenshot({ path: '/tmp/flow-process-phone.png', fullPage: true });
+  await describeProcess(page);
+  await page.getByRole('heading', { level: 1, name: 'Conferma la tua email' }).waitFor();
+  assert.deepEqual(api.calls, [], 'no API call before the email');
+  const draft = JSON.parse(await page.evaluate(() => sessionStorage.getItem('audit.draft')));
+  assert.equal(draft.size, '10-49');
+  await page.getByText("Ti mandiamo qui il codice per confermare l'indirizzo e, se lo vuoi, il rapporto.",
+    { exact: false }).waitFor();
+  await page.screenshot({ path: '/tmp/flow-email-phone.png', fullPage: true });
+
+  // Email and code: the audit starts right after the check, with no extra click
+  await confirmEmail(page);
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
   const verify = api.calls.find((c) => c.key === 'POST /access/verify');
   assert.deepEqual(verify.body, { email: 'ana@acme.it', code: '123456', partner: 'acme' });
   assert.deepEqual(api.calls.find((c) => c.key === 'POST /access/code').body, { email: 'ana@acme.it', lang: 'it' });
-
-  await describeProcess(page);
+  const keys = api.calls.map((c) => c.key);
+  assert.ok(keys.indexOf('POST /audits') > keys.indexOf('POST /access/verify'), keys.join(', '));
   const created = api.calls.find((c) => c.key === 'POST /audits');
   assert.equal(created.auth, 'Bearer tok-1');
   assert.equal(created.body.lang, 'it');
   assert.equal(created.body.size, '10-49');
+  assert.equal(created.body.sector, 'Distribuzione');
+  assert.match(created.body.process_text, /^Riceviamo richieste di preventivo/);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.draft')), null);
 
   // Question 1: text
-  await page.getByText('Domanda 1', { exact: true }).waitFor();
   await page.getByLabel(QUESTIONS[0].text).fill('Email e gestionale');
   await page.getByRole('button', { name: 'Avanti' }).click();
   // Question 2: number
@@ -245,8 +278,7 @@ test('daily limit before the audit exists keeps the draft in the tab', async () 
   page.setDefaultTimeout(10000);
   await mockApi(page, { routes: { 'POST /audits': () => [503, { error: 'daily_limit' }] } });
   await page.goto(`${base}/it/dove-serve-ai/`);
-  await login(page);
-  await describeProcess(page);
+  await startAudit(page);
   const box = page.locator('[data-screen="daily_limit"]');
   await box.getByRole('heading', { level: 1, name: 'Per oggi abbiamo raggiunto il limite' }).waitFor();
   await box.getByText('Riprova domani: il testo che hai scritto resta in questa scheda finché non la chiudi.',
@@ -268,8 +300,7 @@ test('daily limit with a saved audit offers the link back to it', async () => {
   page.setDefaultTimeout(10000);
   await mockApi(page, { routes: { 'POST /audits/a1/map': () => [503, { error: 'daily_limit' }] } });
   await page.goto(`${base}/it/dove-serve-ai/?p=acme`);
-  await login(page);
-  await describeProcess(page);
+  await startAudit(page);
   for (let i = 0; i < QUESTIONS.length; i += 1) {
     await page.getByText(`Domanda ${i + 1}`, { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Non lo so' }).click();
@@ -294,15 +325,19 @@ test('the emailed link reopens the audit after the email check', async () => {
   page.setDefaultTimeout(10000);
   const api = await mockApi(page);
   api.status = 'done'; api.map = api.mapData;
+  await page.addInitScript(() => {  // a draft from earlier in the tab is left alone
+    if (!sessionStorage.getItem('audit.draft')) sessionStorage.setItem('audit.draft', '{"process_text":"x"}');
+  });
   await page.goto(`${base}/it/dove-serve-ai/?a=a1`);
-  await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
-  await login(page);
+  await begin(page);  // an emailed link goes straight to the email check
+  await confirmEmail(page);
   await page.locator('[data-screen="map"] ol.audit-steps > li').first().waitFor();
   const get = api.calls.filter((c) => c.key === 'GET /audits/a1');
   assert.equal(get.length, 1);
   assert.equal(get[0].auth, 'Bearer tok-1');
   assert.equal(api.calls.some((c) => c.key === 'POST /audits'), false);
   assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.resume')), null);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.draft')), '{"process_text":"x"}');
   await context.close();
 });
 
@@ -312,14 +347,15 @@ test('an emailed link to a missing audit lands on the process screen', async () 
   page.setDefaultTimeout(10000);
   await mockApi(page);
   await page.goto(`${base}/it/dove-serve-ai/?a=gone`);
-  await login(page);
+  await begin(page);
+  await confirmEmail(page);
   await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
   const stored = await page.evaluate(() => [sessionStorage.getItem('audit.resume'), sessionStorage.getItem('audit.id')]);
   assert.deepEqual(stored, [null, null]);
   await context.close();
 });
 
-test('restoring on load shows the loading screen, then the example after a session error', async () => {
+test('restoring on load shows the loading screen, then the email check after a session error', async () => {
   const context = await browser.newContext(PHONE);
   await seedSession(context);
   const page = await context.newPage();
@@ -338,10 +374,9 @@ test('restoring on load shows the loading screen, then the example after a sessi
   assert.equal(await page.locator('[data-screen="start"]').isVisible(), false);
   assert.equal(await page.locator('form:visible').count(), 0);
   release();
-  await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
-  await page.getByText('La sessione è scaduta', { exact: false }).waitFor();
-  await page.locator('[data-example] ol.audit-steps > li').first().waitFor();
-  assert.equal(await page.locator('[data-example]').isVisible(), true);
+  await page.getByRole('heading', { level: 1, name: 'Conferma la tua email' }).waitFor();
+  await page.locator('[data-screen="email"]').getByText('La sessione è scaduta', { exact: false }).waitFor();
+  await page.locator('[data-example] ol.audit-steps > li').first().waitFor({ state: 'attached' });
   await context.close();
 });
 
@@ -351,8 +386,7 @@ test('a number answer that is not a number shows the number hint', async () => {
   page.setDefaultTimeout(10000);
   const api = await mockApi(page);
   await page.goto(`${base}/it/dove-serve-ai/`);
-  await login(page);
-  await describeProcess(page);
+  await startAudit(page);
   await page.getByText('Domanda 1', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Non lo so' }).click();
   await page.getByText('Domanda 2', { exact: true }).waitFor();
@@ -371,13 +405,15 @@ test('quota and code field', async () => {
   const context = await browser.newContext(PHONE);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
-  await mockApi(page, { routes: { 'POST /access/verify': () => [200, { token: 'tok-1', audits_left: 0 }] } });
+  const quotaApi = await mockApi(page, { routes: { 'POST /access/verify': () => [200, { token: 'tok-1', audits_left: 0 }] } });
   await page.goto(`${base}/it/dove-serve-ai/`);
   assert.equal(await page.locator('#audit-code').getAttribute('maxlength'), '12');
-  await login(page);
+  await startAudit(page);
   const box = page.locator('[data-screen="quota"]');
   await box.getByText('Hai usato tutte le analisi disponibili per questa email.', { exact: false }).waitFor();
+  assert.notEqual(await page.evaluate(() => sessionStorage.getItem('audit.draft')), null);
   assert.equal(/\d/.test(await box.textContent()), false);
+  assert.equal(quotaApi.calls.some((c) => c.key === 'POST /audits'), false);
   await context.close();
 });
 
@@ -428,8 +464,13 @@ test('page has no horizontal scroll at 360px', async () => {
     assert.deepEqual(await wide(), [], where);
   };
   await fits('start');
-  await login(page);
+  await begin(page);
+  await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
+  await fits('process');
   await describeProcess(page);
+  await page.getByRole('heading', { level: 1, name: 'Conferma la tua email' }).waitFor();
+  await fits('email');
+  await confirmEmail(page);
   await page.getByText('Domanda 1', { exact: true }).waitFor();
   await fits('question');
   await page.getByLabel(QUESTIONS[0].text).fill('Email');
@@ -450,8 +491,7 @@ test('"non lo so" submits the fixed answer', async () => {
   page.setDefaultTimeout(10000);
   const api = await mockApi(page);
   await page.goto(`${base}/it/dove-serve-ai/`);
-  await login(page);
-  await describeProcess(page);
+  await startAudit(page);
   await page.getByText('Domanda 1', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Non lo so' }).click();
   await page.getByText('Domanda 2', { exact: true }).waitFor();
@@ -466,8 +506,7 @@ test('session survives a reload on the question screen', async () => {
   page.setDefaultTimeout(10000);
   const api = await mockApi(page);
   await page.goto(`${base}/it/dove-serve-ai/`);
-  await login(page);
-  await describeProcess(page);
+  await startAudit(page);
   await page.getByLabel(QUESTIONS[0].text).fill('Email');
   await page.getByRole('button', { name: 'Avanti' }).click();
   await page.getByText('Domanda 2', { exact: true }).waitFor();
@@ -514,6 +553,13 @@ test('english page uses english strings', async () => {
   await mockApi(page);
   await page.goto(`${base}/en/where-ai-helps/`);
   await page.getByRole('heading', { level: 1, name: 'Where does AI help?' }).waitFor();
+  await page.getByRole('button', { name: 'Get started', exact: true }).click();
+  await page.getByRole('heading', { level: 1, name: 'Which process do you want to look at?' }).waitFor();
+  await page.getByLabel('Describe the process').fill('Quote requests come in by email and we copy them by hand.');
+  await page.getByLabel('Sector').fill('Distribution');
+  await page.getByLabel('Company size').selectOption('10-49');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('heading', { level: 1, name: 'Confirm your email' }).waitFor();
   await page.getByLabel('Your work email').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
   await context.close();
@@ -525,12 +571,11 @@ const legendLabels = (loc) => loc.locator('.audit-legend li').allTextContents();
 test('example map canvas is present on the start page and the today/after switch changes the visible role labels', async () => {
   assert.ok(fs.existsSync(SITE_THREE), `three.js not found at ${SITE_THREE}`);
   const context = await browser.newContext(DESKTOP);
-  await seedSession(context);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await mockApi(page, { routes: { 'GET /audits/a1': () => [401, { error: 'session' }] } });
+  await mockApi(page);
   await page.goto(`${base}/it/dove-serve-ai/`);
   const example = page.locator('[data-example-scene]');
   await example.locator('canvas').waitFor();
@@ -594,6 +639,10 @@ test('example map canvas is present on the start page and the today/after switch
   await mockApi(page, { routes: {
     'GET /audits/a1': (body, st) => [200, { status: 'done', question: null, map: st.mapData }],
   } });
+  await page.evaluate(() => {
+    sessionStorage.setItem('audit.token', 'tok-1');
+    sessionStorage.setItem('audit.id', 'a1');
+  });
   await page.reload();
   const mapScene = page.locator('[data-screen="map"] [data-scene]');
   await mapScene.locator('canvas').waitFor();
@@ -633,8 +682,7 @@ test('too many audits from one network shows its own screen and keeps the draft'
   page.setDefaultTimeout(10000);
   await mockApi(page, { routes: { 'POST /audits': () => [429, { error: 'too_many_audits' }] } });
   await page.goto(`${base}/it/dove-serve-ai/`);
-  await login(page);
-  await describeProcess(page);
+  await startAudit(page);
   const box = page.locator('[data-screen="too_many_audits"]');
   await box.getByRole('heading', { level: 1, name: 'Troppe analisi avviate oggi' }).waitFor();
   await box.getByText('Riprova domani', { exact: false }).waitFor();
@@ -689,5 +737,69 @@ test('insufficient map offers an example and builds the map again', async () => 
   const example = api.calls.find((c) => c.key === 'POST /audits/a1/example');
   assert.deepEqual(example.body, { example_text: 'Buongiorno, vorrei un preventivo per 20 sedie.' });
   assert.equal(mapCalls, 2);
+  await context.close();
+});
+
+test('a valid session skips the email check and starts the audit from the process screen', async () => {
+  const context = await browser.newContext(PHONE);
+  await context.addInitScript(() => {
+    sessionStorage.setItem('audit.token', 'tok-1');
+    sessionStorage.setItem('audit.email', 'ana@acme.it');
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page);
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await describeProcess(page);
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
+  assert.equal(api.calls.some((c) => c.key.startsWith('POST /access/')), false);
+  assert.equal(api.calls.find((c) => c.key === 'POST /audits').auth, 'Bearer tok-1');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.draft')), null);
+  await context.close();
+});
+
+test('a session error at audit creation goes back to the email check with the draft kept', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  let creates = 0;
+  const api = await mockApi(page, { routes: { 'POST /audits': (body, st) => {
+    creates += 1;
+    if (creates === 1) return [401, { error: 'session' }];
+    return [200, { audit_id: 'a1', question: st.questions[0] }];
+  } } });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await startAudit(page);
+  const box = page.locator('[data-screen="email"]');
+  await box.getByText('La sessione è scaduta', { exact: false }).waitFor();
+  assert.equal(await box.isVisible(), true);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.token')), null);
+  const draft = JSON.parse(await page.evaluate(() => sessionStorage.getItem('audit.draft')));
+  assert.match(draft.process_text, /^Riceviamo richieste di preventivo/);
+  assert.equal(await page.getByLabel('La tua email di lavoro').inputValue(), 'ana@acme.it');
+
+  await page.getByRole('button', { name: 'Mandami il codice' }).click();
+  await page.getByLabel('Codice di 6 cifre').fill('123456');
+  await page.getByRole('button', { name: 'Conferma il codice' }).click();
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
+  const created = api.calls.filter((c) => c.key === 'POST /audits');
+  assert.equal(created.length, 2);
+  assert.deepEqual(created[1].body, created[0].body);
+  await context.close();
+});
+
+test('"Ricomincia" after an insufficient map goes to the process screen and keeps the session', async () => {
+  const context = await browser.newContext(PHONE);
+  await seedSession(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page, { routes: { 'POST /audits/a1/map': () => [422, { error: 'insufficient' }] } });
+  api.qIndex = QUESTIONS.length;
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await page.getByRole('button', { name: 'Salta e crea la mappa' }).click();
+  await page.locator('[data-screen="insufficient"]').getByRole('button', { name: 'Ricomincia' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
+  assert.equal(await page.getByLabel('Descrivi il processo').inputValue(), '');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.token')), 'tok-1');
   await context.close();
 });

@@ -1,5 +1,7 @@
 // The visitor flow: one screen visible at a time inside <main>. Session data lives in
 // sessionStorage so a reload resumes the audit. All API and visitor text goes through textContent.
+// Order: start -> process (no session needed, kept as a draft) -> email -> code -> POST /audits with the
+// draft. No AI call happens before the email is confirmed; a valid session skips email and code.
 (function () {
   'use strict';
 
@@ -18,7 +20,7 @@
   const K = {
     token: 'audit.token', id: 'audit.id', email: 'audit.email', partner: 'audit.partner', qn: 'audit.qn',
     resume: 'audit.resume',  // audit id from an emailed link (?a=), restored after the next verify
-    draft: 'audit.draft',    // the process screen while typing, so a failed POST /audits loses nothing
+    draft: 'audit.draft',    // the process screen, kept until POST /audits succeeds
   };
   const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
   const ss = {
@@ -328,7 +330,7 @@
     if (retry) lastAction = retry;
     if (code === 'session') {
       clearSession();
-      show('start');
+      showEmail();
       setError(form('email'), S.err_session);
       return;
     }
@@ -354,7 +356,25 @@
   function token() { return ss.get(K.token); }
   function auditId() { return ss.get(K.id); }
 
-  // --- start: email -----------------------------------------------------------------------------
+  // --- start ------------------------------------------------------------------------------------
+
+  // An emailed link (?a=) goes straight to the email check; otherwise the visitor writes the process.
+  $('[data-action="begin"]').addEventListener('click', () => {
+    if (ss.get(K.resume) && !token()) showEmail();
+    else showProcess();
+  });
+
+  // --- email ------------------------------------------------------------------------------------
+
+  function showEmail() {
+    const f = form('email');
+    clearInvalid(f);
+    const saved = ss.get(K.email);
+    if (saved && !f.elements.email.value) f.elements.email.value = saved;
+    show('email');
+  }
+
+  $('[data-action="edit-process"]', form('email')).addEventListener('click', () => showProcess());
 
   form('email').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -400,13 +420,17 @@
         const resume = ss.get(K.resume);
         if (resume) {
           // Back from the emailed link: reopen that audit (a 404 lands on the process screen).
+          // The draft, if any, stays as it is.
           ss.del(K.resume); ss.del(K.qn);
           ss.set(K.id, resume);
           restore();
           return;
         }
         if (res.audits_left === 0) { show('quota'); return; }
-        showProcess();
+        // The process was written before the email: start the audit with it right away.
+        const d = readDraft();
+        if (!d) { showProcess(); return; }
+        await createAudit(d);
       } catch (err) {
         handle(err, f);
       }
@@ -430,7 +454,8 @@
   });
 
   $('[data-action="change-email"]', form('code')).addEventListener('click', () => {
-    show('start', { noFocus: true });
+    clearInvalid(form('email'));
+    show('email', { noFocus: true });
     form('email').elements.email.focus();
   });
 
@@ -454,6 +479,18 @@
       const el = f.elements[k];
       if (!el.value && typeof d[k] === 'string') el.value = d[k];
     });
+  }
+
+  // The saved draft, trimmed, when it is complete enough to start an audit; otherwise null.
+  function readDraft() {
+    let d = null;
+    try { d = JSON.parse(ss.get(K.draft) || 'null'); } catch (e) { d = null; }
+    if (!d || typeof d !== 'object') return null;
+    const text = typeof d.process_text === 'string' ? d.process_text.trim() : '';
+    const sector = typeof d.sector === 'string' ? d.sector.trim() : '';
+    const size = typeof d.size === 'string' ? d.size : '';
+    if (text.length < 20 || !sector || !size) return null;
+    return { process_text: text, sector, size };
   }
 
   function showProcess() {
@@ -488,21 +525,37 @@
     if (text.length < 20) return invalid(f, f.elements.process_text, S.need_process);
     if (!sector) return invalid(f, f.elements.sector, S.need_sector);
     if (!size) return invalid(f, f.elements.size, S.need_size);
-    const run = () => busy(f, async () => {
-      try {
-        const res = await api.createAudit(token(), { process_text: text, sector, size, lang: LANG });
-        ss.set(K.id, res.audit_id);
-        ss.set(K.qn, 1);
-        ss.del(K.draft);
-        if (res.question) showQuestion(res.question, 1);
-        else showExample();
-      } catch (err) {
-        handle(err, f, () => { showProcess(); run(); });
-      }
-    });
-    run();
+    saveDraft();
+    if (!token()) { showEmail(); return false; }
+    busy(f, () => createAudit({ process_text: text, sector, size }));
     return false;
   });
+
+  // POST /audits with the process; the draft is cleared only on success. Called from the process
+  // screen (valid session) or right after the email check. Errors shown in a form go to the process
+  // screen; a session error goes back to the email screen, with the draft kept.
+  async function createAudit(d) {
+    try {
+      const res = await api.createAudit(token(), { process_text: d.process_text, sector: d.sector, size: d.size,
+        lang: LANG });
+      ss.set(K.id, res.audit_id);
+      ss.set(K.qn, 1);
+      ss.del(K.draft);
+      if (res.question) showQuestion(res.question, 1);
+      else showExample();
+    } catch (err) {
+      const code = (err && err.code) || 'internal';
+      const inForm = code !== 'session' && code !== 'not_found' && SCREEN_ERRORS.indexOf(code) < 0;
+      if (inForm && current !== 'process') showProcess();
+      handle(err, form('process'), retryCreate);
+    }
+  }
+
+  function retryCreate() {
+    const d = readDraft();
+    if (!d) { showProcess(); return undefined; }
+    return createAudit(d);
+  }
 
   // --- question ---------------------------------------------------------------------------------
 
@@ -719,8 +772,7 @@
     form('process').reset();
     form('example').reset();
     form('report').reset();
-    if (token()) showProcess();
-    else show('start');
+    showProcess();  // the session, if any, is kept
   }));
 
   // After "insufficient" the audit is still open: an example often gives the missing material.
@@ -816,7 +868,7 @@
       else if (!token()) ss.set(K.resume, resume);
     }
     show('start', { noFocus: true });
-    loadExample();  // always: the start page may come back after a session error
+    loadExample();  // always: the start page may come back
     if (token()) restore({ noFocus: true });
   }
 

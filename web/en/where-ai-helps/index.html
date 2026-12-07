@@ -44,7 +44,7 @@
       <li>The size of the work, and what is worth buying or building.</li>
       <li>If you like, the report as a PDF to your email.</li>
     </ul>
-    <p><strong>It takes about 10 minutes:</strong> a short description, 6 to 10 questions, an optional example.</p>
+    <p><strong>It takes about 10 minutes:</strong> a short description, a quick email check, 6 to 10 questions, an optional example.</p>
   </section>
 
   <section class="audit-block" data-example hidden>
@@ -69,15 +69,25 @@
     </ul>
   </section>
 
-  <form class="audit-form audit-card" data-form="email" novalidate>
-    <h2>Start with your email</h2>
-    <p>We send you a code to confirm it. No password needed.</p>
+  <div class="audit-actions"><button class="btn pri" type="button" data-action="begin">Get started</button></div>
+</section>
+
+<!-- ===== email (after the process, before any AI call) ===== -->
+<section data-screen="email" hidden>
+  <form class="audit-form" data-form="email" novalidate>
+    <h1 tabindex="-1">Confirm your email</h1>
+    <p>This is where we send the code to confirm your address and, if you want it, the report. No password needed.</p>
     <div class="audit-field">
       <label for="audit-email">Your work email</label>
       <input id="audit-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="320" required>
     </div>
+    <!-- REVIEW: privacy copy needs a qualified check before launch -->
+    <p class="audit-hint">We use your contact to send you the report and one follow-up message only.</p>
     <p class="audit-error" data-error role="alert" hidden></p>
-    <div class="audit-actions"><button class="btn pri" type="submit">Send me the code</button></div>
+    <div class="audit-actions">
+      <button class="btn pri" type="submit">Send me the code</button>
+      <button class="btn" type="button" data-action="edit-process">Edit the process</button>
+    </div>
   </form>
 </section>
 
@@ -135,7 +145,7 @@
       </select>
     </div>
     <p class="audit-error" data-error role="alert" hidden></p>
-    <div class="audit-actions"><button class="btn pri" type="submit">Start the questions</button></div>
+    <div class="audit-actions"><button class="btn pri" type="submit">Continue</button></div>
   </form>
 </section>
 
