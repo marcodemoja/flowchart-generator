@@ -663,3 +663,31 @@ test('too many report requests show a short message in the report form', async (
   assert.equal(await page.locator('[data-screen="map"]').isVisible(), true);
   await context.close();
 });
+
+test('insufficient map offers an example and builds the map again', async () => {
+  const context = await browser.newContext(PHONE);
+  await seedSession(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  let mapCalls = 0;
+  const api = await mockApi(page, { routes: { 'POST /audits/a1/map': (body, st) => {
+    mapCalls += 1;
+    if (mapCalls === 1) return [422, { error: 'insufficient' }];
+    st.status = 'done'; st.map = st.mapData; return [200, st.mapData];
+  } } });
+  api.qIndex = QUESTIONS.length;  // interview finished: the page resumes on the example screen
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await page.getByRole('button', { name: 'Salta e crea la mappa' }).click();
+  const box = page.locator('[data-screen="insufficient"]');
+  await box.getByRole('heading', { level: 1, name: 'Servono più dettagli' }).waitFor();
+  assert.equal(await box.getByRole('button', { name: 'Ricomincia' }).isVisible(), true);
+  await box.getByRole('button', { name: 'Aggiungi un esempio e riprova' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Aggiungi un esempio' }).waitFor();
+  await page.getByLabel('Testo di esempio').fill('Buongiorno, vorrei un preventivo per 20 sedie.');
+  await page.getByRole('button', { name: 'Aggiungi e crea la mappa' }).click();
+  await page.locator('[data-screen="map"] ol.audit-steps > li').first().waitFor();
+  const example = api.calls.find((c) => c.key === 'POST /audits/a1/example');
+  assert.deepEqual(example.body, { example_text: 'Buongiorno, vorrei un preventivo per 20 sedie.' });
+  assert.equal(mapCalls, 2);
+  await context.close();
+});

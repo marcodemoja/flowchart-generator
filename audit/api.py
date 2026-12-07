@@ -24,7 +24,7 @@ from audit import access
 from audit.access import AccessError, Session
 from audit.config import Settings, get_settings
 from audit.i18n import t
-from audit.interview import AuditState, absorb_answer, start
+from audit.interview import AuditState, absorb_answer, absorb_example, start
 from audit.llm import LLM, MAP_SUFFIX, AnthropicLLM, BudgetExceeded, BudgetMeter, LLMOutputError
 from audit.mailer import Mailer, SmtpMailer
 from audit.mapper import Insufficient, build_map
@@ -298,6 +298,12 @@ def create_app(
         if row.status != "interview":
             raise ApiError(409, "map_built")
         state = row.state
+        if body.example_text.strip():
+            try:  # read facts (such as document types) from it, as from the description
+                absorb_example(state, body.example_text, llm)
+            except (BudgetExceeded, *AI_ERRORS) as exc:  # the text still reaches the map
+                log.warning("no facts read from the example, audit %s: %s", row.state.audit_id,
+                            type(exc).__name__)  # absorb_example left the facts unchanged
         state.example_text = body.example_text
         store.save_state(state)
         return Response(status_code=204)

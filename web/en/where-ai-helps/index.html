@@ -179,7 +179,7 @@
 <!-- ===== building ===== -->
 <section data-screen="building" hidden>
   <h1 tabindex="-1">We are building the map</h1>
-  <p role="status">It usually takes less than a minute. Stay on this page.</p>
+  <p role="status">It can take a couple of minutes. Stay on this page.</p>
   <div class="audit-spinner" aria-hidden="true"></div>
 </section>
 
@@ -244,8 +244,11 @@
 
 <section data-screen="insufficient" hidden>
   <h1 tabindex="-1">We need more detail</h1>
-  <p>The answers don't give us enough to build a reliable map, and we don't want to invent steps. Describe the process again in more detail: what comes in, who handles it, how long it takes.</p>
-  <div class="audit-actions"><button class="btn pri" type="button" data-action="restart">Describe the process again</button></div>
+  <p>The answers don't give us enough to build a reliable map, and we don't want to invent steps. Add a real example, such as a typical request or email, and we try again. Your answers stay saved.</p>
+  <div class="audit-actions">
+    <button class="btn pri" type="button" data-action="add-example">Add an example and try again</button>
+    <button class="btn" type="button" data-action="restart">Start over</button>
+  </div>
 </section>
 
 <section data-screen="ai_unavailable" hidden>

@@ -11,8 +11,8 @@ from audit.facts import FACT_ORDER, enough_for_map
 from audit.interview import AuditState
 from audit.llm import LLM
 from audit.numbers import compute_build, compute_numbers
-from audit.prompts import (JUDGE_STEPS_SYSTEM, REJUDGE_ADDENDUM, REWRITE_FINDING_ADDENDUM,
-                           STEPS_SYSTEM, VERIFY_SYSTEM, render)
+from audit.prompts import (JUDGE_STEPS_SYSTEM, QUOTE_RETRY_ADDENDUM, REJUDGE_ADDENDUM,
+                           REWRITE_FINDING_ADDENDUM, STEPS_SYSTEM, VERIFY_SYSTEM, render)
 from audit.roles import assign_role
 from audit.schemas import UNKNOWN, FactKey, Judgement, ProcessMap, Step, StepDraft
 
@@ -72,15 +72,26 @@ def _supported(quote: str, haystack: str) -> bool:
     return len(q) >= MIN_QUOTE_CHARS and "\x00" not in q and q in haystack
 
 
-def _valid_drafts(drafts: list[StepDraft], state: AuditState) -> list[StepDraft]:
+def _check_drafts(drafts: list[StepDraft], state: AuditState) -> tuple[list[StepDraft], list[str]]:
+    """The drafts that pass (positive weight, verbatim quote, first of their id) and the quotes
+    that were not found in the visitor's words."""
     haystack = _haystack(state)
     seen: set[str] = set()
     kept: list[StepDraft] = []
+    rejected: list[str] = []
     for d in drafts:
-        if d.weight <= 0 or not _supported(d.quote, haystack) or d.id in seen:
+        if not _supported(d.quote, haystack):
+            rejected.append(d.quote)
+            continue
+        if d.weight <= 0 or d.id in seen:
             continue
         seen.add(d.id)
         kept.append(d)
+    return kept, rejected
+
+
+def _valid_drafts(drafts: list[StepDraft], state: AuditState) -> list[StepDraft]:
+    kept, _ = _check_drafts(drafts, state)
     if len(kept) < MIN_STEPS:
         raise Insufficient(f"only {len(kept)} steps are supported by the visitor's words")
     if len(kept) > MAX_STEPS:
@@ -164,8 +175,13 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
     if not enough_for_map(state.facts):
         raise Insufficient("trigger, inputs and decisions are needed")
 
-    proposal = llm.ask(system=render(STEPS_SYSTEM, state.lang), user=_dumps(_material(state)),
-                       schema=StepsProposal, audit_id=key)
+    system = render(STEPS_SYSTEM, state.lang)
+    proposal = llm.ask(system=system, user=_dumps(_material(state)), schema=StepsProposal, audit_id=key)
+    kept, rejected = _check_drafts(proposal.steps, state)
+    if len(kept) < MIN_STEPS:  # the model trimmed or reworded quotes: ask once more, then give up
+        proposal = llm.ask(system=system + render(QUOTE_RETRY_ADDENDUM, state.lang),
+                           user=_dumps({**_material(state), "rejected_quotes": rejected}),
+                           schema=StepsProposal, audit_id=key)
     drafts = _valid_drafts(proposal.steps, state)
     finding = proposal.main_finding.strip()
 

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from audit import i18n
@@ -6,6 +8,7 @@ from audit.llm import FakeLLM
 from audit.mapper import (Insufficient, JudgedStep, StepJudgements, StepsProposal, Verdict,
                           build_map)
 from audit.numbers import compute_build, compute_numbers
+from audit.prompts import QUOTE_RETRY_ADDENDUM
 from audit.roles import assign_role
 from audit.schemas import UNKNOWN, Facts, Judgement, StepDraft
 
@@ -141,10 +144,12 @@ def test_invalid_drafts_dropped():
 
 
 def test_step_count_bounds():
-    llm = fake(drafts=DRAFTS[:2] + [StepDraft(id="x", title="x", quote="non detto da nessuno qui", weight=5)])
+    bad = DRAFTS[:2] + [StepDraft(id="x", title="x", quote="non detto da nessuno qui", weight=5)]
+    llm = fake(drafts=bad)
+    llm.replies[StepsProposal].append(StepsProposal(steps=list(bad), main_finding=FINDING))
     with pytest.raises(Insufficient):
         build_map(state(), llm, None)
-    assert schemas(llm) == [StepsProposal]
+    assert schemas(llm) == [StepsProposal, StepsProposal]  # one retry for the quotes, then give up
 
     text = " ".join(f"Passaggio numero {i:02d} del lavoro." for i in range(14))
     drafts = [StepDraft(id=f"p{i}", title=f"P{i}", quote=f"passaggio numero {i:02d} del lavoro", weight=i + 1)
@@ -322,3 +327,36 @@ def test_budget_key_is_used_for_every_call_but_not_the_map_id():
     m = build_map(state(), llm, None, budget_key="x:map")
     assert llm.keys and set(llm.keys) == {"x:map"}
     assert m.audit_id == state().audit_id
+
+
+def _reworded(d: StepDraft) -> StepDraft:
+    return d.model_copy(update={"quote": d.quote.replace("Leggiamo", "Abbiamo letto")
+                                .replace("Controlliamo", "Si controlla").replace("Calcoliamo", "Si calcola")})
+
+
+def test_failed_quote_check_retries_once_with_rejected_quotes():
+    first = [_reworded(d) for d in DRAFTS[:3]] + list(DRAFTS[3:5])  # only 2 quotes survive
+    llm = fake(drafts=first)
+    llm.replies[StepsProposal].append(StepsProposal(steps=list(DRAFTS), main_finding=FINDING))
+    m = build_map(state(), llm, None)
+    assert [s.id for s in m.steps] == ["s1", "s2", "s3", "s4", "s5", "s6"]
+    assert schemas(llm) == [StepsProposal, StepsProposal, StepJudgements, Verdict]
+    (_, sys1, user1), (_, sys2, user2) = llm.calls[:2]
+    assert "rejected_quotes" not in user1
+    assert QUOTE_RETRY_ADDENDUM.strip() in sys2 and sys2.startswith(sys1)
+    rejected = json.loads(user2)["rejected_quotes"]
+    assert rejected == [d.quote for d in first[:3]]
+    assert json.loads(user2)["process_text"] == PROCESS
+
+
+def test_quote_retry_not_used_when_enough_quotes_survive():
+    llm = fake()
+    build_map(state(), llm, None)
+    assert schemas(llm).count(StepsProposal) == 1
+
+
+def test_missing_core_facts_raise_insufficient_without_any_call():
+    llm = fake()
+    with pytest.raises(Insufficient):
+        build_map(state(facts=FACTS.model_copy(update={"decisions": None})), llm, None)
+    assert llm.calls == []

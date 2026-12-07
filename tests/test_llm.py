@@ -237,3 +237,10 @@ def test_half_daily_budget_logs_one_warning_per_day(settings, caplog):
     with caplog.at_level(logging.WARNING, logger="audit.llm"):
         meter.record("a3", 10)
     assert len([r for r in caplog.records if "50%" in r.getMessage()]) == 2
+
+
+def test_default_client_has_short_timeout_and_one_retry(settings):
+    keyed = settings.model_copy(update={"anthropic_api_key": "sk-test"})
+    llm = AnthropicLLM(keyed, BudgetMeter(MemUsage(), keyed))  # builds the client, calls nothing
+    assert llm.client.timeout == 90.0
+    assert llm.client.max_retries == 1

@@ -179,7 +179,7 @@
 <!-- ===== building ===== -->
 <section data-screen="building" hidden>
   <h1 tabindex="-1">Stiamo costruendo la mappa</h1>
-  <p role="status">Di solito serve meno di un minuto. Resta su questa pagina.</p>
+  <p role="status">Può servire un paio di minuti. Resta su questa pagina.</p>
   <div class="audit-spinner" aria-hidden="true"></div>
 </section>
 
@@ -244,8 +244,11 @@
 
 <section data-screen="insufficient" hidden>
   <h1 tabindex="-1">Servono più dettagli</h1>
-  <p>Dalle risposte non abbiamo abbastanza elementi per costruire una mappa affidabile, e non vogliamo inventare passaggi. Descrivi di nuovo il processo con più dettagli: cosa arriva, chi lo lavora, quanto tempo prende.</p>
-  <div class="audit-actions"><button class="btn pri" type="button" data-action="restart">Descrivi di nuovo il processo</button></div>
+  <p>Dalle risposte non abbiamo abbastanza elementi per costruire una mappa affidabile, e non vogliamo inventare passaggi. Aggiungi un esempio reale, come una richiesta o un'email tipica, e riproviamo. Le tue risposte restano salvate.</p>
+  <div class="audit-actions">
+    <button class="btn pri" type="button" data-action="add-example">Aggiungi un esempio e riprova</button>
+    <button class="btn" type="button" data-action="restart">Ricomincia</button>
+  </div>
 </section>
 
 <section data-screen="ai_unavailable" hidden>

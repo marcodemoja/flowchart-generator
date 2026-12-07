@@ -646,6 +646,7 @@ def test_example_text_on_create_and_route(client, llm, mailer, store):
                     headers=auth(token))
     audit_id = r.json()["audit_id"]
     assert store.load_audit(audit_id).state.example_text == "Buongiorno, vorrei un preventivo"
+    queue(llm, FactsUpdate())
     r = client.post(f"/audits/{audit_id}/example", json={"example_text": "Gentili, chiedo 3 sedie"},
                     headers=auth(token))
     assert r.status_code == 204
@@ -656,6 +657,56 @@ def test_example_text_on_create_and_route(client, llm, mailer, store):
     assert "Gentili, chiedo 3 sedie" in llm.calls[-1][2]  # the map saw the example
     r = client.post(f"/audits/{audit_id}/example", json={"example_text": "tardi"}, headers=auth(token))
     assert (r.status_code, r.json()) == (409, {"error": "map_built"})
+
+
+def test_example_after_interview_runs_fact_extraction(client, llm, mailer, store):
+    token = login(client, mailer)
+    audit_id = start_audit(client, llm, token)
+    finish_interview(client, llm, token, audit_id)
+    queue(llm, FactsUpdate(document_types=["ordine"]))
+    r = client.post(f"/audits/{audit_id}/example", json={"example_text": "Allego l'ordine n. 12"},
+                    headers=auth(token))
+    assert r.status_code == 204
+    state = store.load_audit(audit_id).state
+    assert state.example_text == "Allego l'ordine n. 12"
+    assert state.facts.document_types == ["preventivo", "ordine"]
+    assert llm.calls[-1][0] is FactsUpdate and "Allego l'ordine n. 12" in llm.calls[-1][2]
+
+
+@pytest.mark.parametrize("exc", [LLMOutputError("bad"), BudgetExceeded("audit"), BudgetExceeded("day"),
+                                 anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.test"))])
+def test_example_saved_when_extraction_fails(client, llm, mailer, store, exc):
+    token = login(client, mailer)
+    audit_id = start_audit(client, llm, token)
+    finish_interview(client, llm, token, audit_id)
+    facts = store.load_audit(audit_id).state.facts
+    queue_error(llm, FactsUpdate, exc)
+    r = client.post(f"/audits/{audit_id}/example", json={"example_text": "Allego l'ordine"},
+                    headers=auth(token))
+    assert r.status_code == 204
+    state = store.load_audit(audit_id).state
+    assert state.example_text == "Allego l'ordine"
+    assert state.facts == facts
+
+
+def test_unsupported_quotes_twice_leave_audit_open_for_an_example(client, llm, mailer, store):
+    token = login(client, mailer)
+    audit_id = start_audit(client, llm, token)
+    finish_interview(client, llm, token, audit_id)
+    bad = [d.model_copy(update={"quote": "parole che il visitatore non ha scritto " + d.id}) for d in DRAFTS]
+    queue(llm, StepsProposal(steps=bad, main_finding=FINDING), StepsProposal(steps=bad, main_finding=FINDING))
+    r = client.post(f"/audits/{audit_id}/map", headers=auth(token))
+    assert (r.status_code, r.json()) == (422, {"error": "insufficient"})
+    assert store.load_audit(audit_id).status == "interview"
+    assert store.audits_used("ana@acme.it") == 0
+    queue(llm, FactsUpdate())
+    r = client.post(f"/audits/{audit_id}/example", json={"example_text": "Gentili, chiedo 3 sedie"},
+                    headers=auth(token))
+    assert r.status_code == 204
+    queue_map(llm)
+    r = client.post(f"/audits/{audit_id}/map", headers=auth(token))
+    assert r.status_code == 200
+    assert store.audits_used("ana@acme.it") == 1
 
 
 # --- report -------------------------------------------------------------------------------------

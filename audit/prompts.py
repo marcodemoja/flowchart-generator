@@ -80,8 +80,8 @@ You read what a business owner wrote about one work process of their company and
 from it. You never ask anything and you never add knowledge of your own.
 
 The user message is JSON. It holds the visitor's material (process_text and example_text when the \
-interview starts; otherwise the last question asked, the fact it was about, and the visitor's answer) \
-and the facts already known (facts).
+interview starts; example_text alone when the visitor adds an example at the end; otherwise the last \
+question asked, the fact it was about, and the visitor's answer) and the facts already known (facts).
 
 The facts, with what each one means:
 {fact_list}
@@ -131,6 +131,14 @@ a slow answer costs, based only on what the visitor wrote. No numbers in it unle
 Do not judge the steps and do not say who or what should do them: that is decided later.
 
 {copy_rules}"""
+
+# Added to STEPS_SYSTEM for the one retry after too few quotes were found in the visitor's text.
+QUOTE_RETRY_ADDENDUM = """
+
+This is a second attempt. The quotes listed in rejected_quotes in the user message were not found \
+word for word in the visitor's text. Copy every quote word for word from process_text, an answer in \
+the transcript or example_text, character by character: do not change, reorder, shorten or join words \
+inside a quote."""
 
 JUDGE_STEPS_SYSTEM = """\
 You judge the steps of a business process, one at a time, by answering five closed questions about \

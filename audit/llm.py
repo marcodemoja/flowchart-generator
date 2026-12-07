@@ -104,8 +104,10 @@ class AnthropicLLM:
     def __init__(self, settings: Settings, meter: BudgetMeter, client=None):
         self.settings = settings
         self.meter = meter
+        # 90 s per request and one SDK retry: a hung call must end well before a map build looks
+        # stale to a second request (store.BUILD_STALE_AFTER).
         self.client = client or anthropic.Anthropic(
-            api_key=settings.anthropic_api_key or None
+            api_key=settings.anthropic_api_key or None, timeout=90.0, max_retries=1,
         )
 
     def ask(self, *, system: str, user: str, schema: type[T], audit_id: str) -> T:

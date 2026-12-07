@@ -13,7 +13,7 @@
   const THREE_URL = '/assets/js/three.min.js';
   const SCENE_URL = '/assets/audit/scene.js';
   const POLL_MS = 3000;
-  const POLL_LIMIT_MS = 120000;
+  const POLL_LIMIT_MS = 180000;  // a map build is several AI calls in a row
 
   const K = {
     token: 'audit.token', id: 'audit.id', email: 'audit.email', partner: 'audit.partner', qn: 'audit.qn',
@@ -658,7 +658,7 @@
     }
   }
 
-  // Another request is building this map: read the audit every 3 s for up to 2 minutes.
+  // Another request is building this map: read the audit every 3 s for up to 3 minutes.
   function poll(started) {
     pollTimer = setTimeout(async () => {
       pollTimer = null;
@@ -722,6 +722,9 @@
     if (token()) showProcess();
     else show('start');
   }));
+
+  // After "insufficient" the audit is still open: an example often gives the missing material.
+  $$('[data-action="add-example"]').forEach((b) => b.addEventListener('click', () => showExample()));
 
   $$('[data-action="retry"]').forEach((b) => b.addEventListener('click', () => {
     const action = lastAction || restore;

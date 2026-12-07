@@ -1,7 +1,7 @@
 import pytest
 
 from audit.facts import enough_for_map, missing_facts
-from audit.interview import AuditState, FactsUpdate, absorb_answer, start
+from audit.interview import AuditState, FactsUpdate, absorb_answer, absorb_example, start
 from audit.llm import BudgetExceeded, FakeLLM
 from audit.schemas import UNKNOWN, Facts, Question
 
@@ -217,3 +217,26 @@ def test_answer_without_pending_question_is_ignored():
     llm = FakeLLM({})
     assert absorb_answer(s, "ciao", llm) is None
     assert s.transcript == [] and llm.calls == []
+
+
+def test_example_after_interview_reads_facts_from_it():
+    s = state(facts=Facts(trigger="email", document_types=["preventivo"]), asked=3)
+    llm = FakeLLM({FactsUpdate: [FactsUpdate(document_types=["ordine"], inputs="email con allegato")]})
+    absorb_example(s, "Buongiorno, allego l'ordine n. 12", llm)
+    assert s.example_text == "Buongiorno, allego l'ordine n. 12"
+    assert s.facts.document_types == ["preventivo", "ordine"]
+    assert s.facts.inputs == "email con allegato" and s.facts.trigger == "email"
+    assert s.asked == 3 and s.pending is None
+    import json
+    payload = json.loads(llm.calls[0][2])
+    assert payload["example_text"] == "Buongiorno, allego l'ordine n. 12"
+    assert "answer" not in payload
+
+
+def test_example_extraction_failure_leaves_state_unchanged():
+    s = state(facts=Facts(trigger="email"))
+    before = s.model_copy(deep=True)
+    llm = FakeLLM({FactsUpdate: [BudgetExceeded("audit")]})
+    with pytest.raises(BudgetExceeded):
+        absorb_example(s, "testo", llm)
+    assert s == before

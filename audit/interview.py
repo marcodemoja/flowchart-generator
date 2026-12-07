@@ -179,3 +179,11 @@ def absorb_answer(state: AuditState, answer: str, llm: LLM, *,
     question = _next_question(probe, facts, state.asked, llm, max_questions)
     state.transcript = transcript
     return _commit(state, facts, state.asked, question)
+
+
+def absorb_example(state: AuditState, example_text: str, llm: LLM) -> None:
+    """Store an example added after the questions and read facts from it (document types, channel,
+    input form). BudgetExceeded and LLMOutputError propagate; the state is then unchanged."""
+    update = _extract(state, {"example_text": example_text, "facts": _facts_json(state.facts)}, llm)
+    state.facts = merge_facts(state.facts, update)
+    state.example_text = example_text
