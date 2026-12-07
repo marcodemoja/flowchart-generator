@@ -1,5 +1,6 @@
 """LLM adapter: Claude through the Anthropic SDK, fixed output shapes, token budgets."""
 
+import re
 from typing import Literal, Protocol, TypeVar
 
 import anthropic
@@ -10,7 +11,11 @@ from audit.prompts import DATA_RULE
 
 T = TypeVar("T", bound=BaseModel)
 
-MAX_TOKENS = 2000
+# The default model thinks adaptively and thinking counts against max_tokens.
+MAX_TOKENS = 6000
+EFFORT = "low"
+
+_WRAPPER_TAG = re.compile(r"<\s*(/?)\s*visitor_text", re.IGNORECASE)
 
 
 class LLMOutputError(Exception):
@@ -84,14 +89,21 @@ class AnthropicLLM:
         )
 
     def ask(self, *, system: str, user: str, schema: type[T], audit_id: str) -> T:
+        # Neutralise only tag-like text so visitor text cannot close the wrapper;
+        # everything else stays verbatim (quotes are matched against it later).
+        safe_user = _WRAPPER_TAG.sub(r"<\1visitor-text", user)
         request = dict(
             model=self.settings.audit_model,
             max_tokens=MAX_TOKENS,
             system=f"{DATA_RULE}\n\n{system}",
             messages=[
-                {"role": "user", "content": f"<visitor_text>{user}</visitor_text>"}
+                {
+                    "role": "user",
+                    "content": f"<visitor_text>{safe_user}</visitor_text>",
+                }
             ],
             output_config={
+                "effort": EFFORT,
                 "format": {
                     "type": "json_schema",
                     "schema": anthropic.transform_schema(schema),
@@ -106,6 +118,11 @@ class AnthropicLLM:
                 audit_id,
                 response.usage.input_tokens + response.usage.output_tokens,
             )
+            if response.stop_reason == "refusal":
+                raise LLMOutputError(f"model refused for {schema.__name__}")
+            if response.stop_reason == "max_tokens":  # truncated: invalid output
+                last_error = ValueError("output truncated at max_tokens")
+                continue
             text = "".join(b.text for b in response.content if b.type == "text")
             try:
                 return schema.model_validate_json(text)
