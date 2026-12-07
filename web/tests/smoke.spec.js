@@ -626,3 +626,20 @@ test('with reduced motion the canvas is absent and the list is present', async (
   assert.deepEqual(threeRequests, [], 'three.js and the scene module are not loaded with reduced motion');
   await context.close();
 });
+
+test('too many audits from one network shows its own screen and keeps the draft', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await mockApi(page, { routes: { 'POST /audits': () => [429, { error: 'too_many_audits' }] } });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await login(page);
+  await describeProcess(page);
+  const box = page.locator('[data-screen="too_many_audits"]');
+  await box.getByRole('heading', { level: 1, name: 'Troppe analisi avviate oggi' }).waitFor();
+  await box.getByText('Riprova domani', { exact: false }).waitFor();
+  await page.reload();
+  await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
+  assert.match(await page.getByLabel('Descrivi il processo').inputValue(), /^Riceviamo richieste di preventivo/);
+  await context.close();
+});

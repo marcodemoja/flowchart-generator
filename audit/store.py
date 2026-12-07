@@ -88,7 +88,9 @@ class Store(Protocol):
     def contact_count(self) -> int: ...  # for tests
     def audits_used(self, email: str) -> int: ...
     def audits_started(self, email: str) -> int: ...
-    def create_audit(self, state: AuditState, email: str, partner: str | None) -> None: ...
+    def create_audit(self, state: AuditState, email: str, partner: str | None,
+                     ip: str | None = None) -> None: ...
+    def audits_started_today_by_ip(self, ip: str) -> int: ...
     def load_audit(self, audit_id: str) -> AuditRow | None: ...
     def save_state(self, state: AuditState) -> None: ...
     def claim_map_build(self, audit_id: str) -> bool: ...
@@ -196,8 +198,14 @@ class MemoryStore:
         with self._lock:
             return sum(1 for a in self._audits.values() if a["email"] == e)
 
+    def audits_started_today_by_ip(self, ip):
+        start, end = _today_bounds(self.clock())
+        with self._lock:
+            return sum(1 for a in self._audits.values()
+                       if a["ip"] == ip and start <= a["created_at"] < end)
+
     # audits
-    def create_audit(self, state, email, partner):
+    def create_audit(self, state, email, partner, ip=None):
         with self._lock:
             if state.audit_id in self._audits:
                 raise ValueError(f"duplicate audit id {state.audit_id}")
@@ -205,7 +213,7 @@ class MemoryStore:
                 "email": _norm(email), "partner": partner,
                 "state": state.model_dump(mode="json"), "map": None,
                 "status": "interview", "created_at": self.clock(),
-                "building_since": None,
+                "building_since": None, "ip": ip,
             }
 
     def _row(self, a: dict) -> AuditRow:
@@ -439,14 +447,21 @@ class PgStore:
     def audits_started(self, email):
         return self._one("SELECT count(*) FROM audits WHERE email = %s", (_norm(email),))[0]
 
+    def audits_started_today_by_ip(self, ip):
+        start, end = _today_bounds(self.clock())
+        return self._one(
+            "SELECT count(*) FROM audits WHERE ip = %s AND created_at >= %s AND created_at < %s",
+            (ip, start, end),
+        )[0]
+
     # audits
-    def create_audit(self, state, email, partner):
+    def create_audit(self, state, email, partner, ip=None):
         try:
             self._exec(
-                "INSERT INTO audits (id, email, partner, state, created_at)"
-                " VALUES (%s, %s, %s, %s, %s)",
+                "INSERT INTO audits (id, email, partner, state, created_at, ip)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
                 (state.audit_id, _norm(email), partner, Jsonb(state.model_dump(mode="json")),
-                 self.clock()),
+                 self.clock(), ip),
             )
         except psycopg.errors.UniqueViolation as e:
             raise ValueError(f"duplicate audit id {state.audit_id}") from e

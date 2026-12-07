@@ -250,17 +250,32 @@ def test_too_many_attempts_is_429(client, mailer):
     assert (r.status_code, r.json()) == (429, {"error": "too_many_attempts"})
 
 
-def test_client_ip_from_forwarded_for(client, mailer):
+def test_client_ip_is_rightmost_forwarded_for_entry(client, mailer):
+    # The proxy appends the real address on the right; the left entries are written by the client.
     for i in range(10):
         r = client.post("/access/code", json={"email": f"u{i}@acme.it", "lang": "it"},
-                        headers={"X-Forwarded-For": "9.9.9.9, 10.0.0.1"})
+                        headers={"X-Forwarded-For": f"6.6.6.{i}, 9.9.9.9"})
         assert r.status_code == 204
     r = client.post("/access/code", json={"email": "u10@acme.it", "lang": "it"},
-                    headers={"X-Forwarded-For": "9.9.9.9"})
+                    headers={"X-Forwarded-For": "7.7.7.7 ,  9.9.9.9 "})
     assert (r.status_code, r.json()) == (429, {"error": "too_many_codes"})
     r = client.post("/access/code", json={"email": "u11@acme.it", "lang": "it"},
-                    headers={"X-Forwarded-For": "8.8.8.8"})
+                    headers={"X-Forwarded-For": "9.9.9.9, 8.8.8.8"})
     assert r.status_code == 204
+
+
+def test_client_ip_falls_back_to_peer_address():
+    from starlette.requests import Request
+
+    from audit.api import client_ip
+
+    def req(headers, peer=("5.5.5.5", 1234)):
+        return Request({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers],
+                        "client": peer})
+
+    assert client_ip(req([])) == "5.5.5.5"
+    assert client_ip(req([("x-forwarded-for", " , ")])) == "5.5.5.5"
+    assert client_ip(req([("x-forwarded-for", "1.1.1.1, 2.2.2.2")])) == "2.2.2.2"
 
 
 def test_code_mail_failure_is_502(client, mailer):
@@ -323,7 +338,6 @@ def test_partner_raises_quota(client, llm, mailer):
 def test_unbuilt_audit_does_not_use_quota(client, llm, mailer, store):
     token = login(client, mailer)
     start_audit(client, llm, token)
-    start_audit(client, llm, token)
     assert store.audits_used("ana@acme.it") == 0
     built_audit(client, llm, token)
     built_audit(client, llm, token)
@@ -332,11 +346,34 @@ def test_unbuilt_audit_does_not_use_quota(client, llm, mailer, store):
 
 def test_unbuilt_interviews_are_capped(client, llm, mailer):
     token = login(client, mailer)
-    for _ in range(5):  # quota 2 + 3
+    for _ in range(3):  # quota 2 + 1
         start_audit(client, llm, token)
     r = client.post("/audits", json={"process_text": PROCESS, "sector": "x", "size": "y", "lang": "it"},
                     headers=auth(token))
     assert (r.status_code, r.json()) == (403, {"error": "quota"})
+
+
+def test_audits_per_network_address_are_capped_per_day(client, llm, mailer, store, clock):
+    body = {"process_text": PROCESS, "sector": "x", "size": "y", "lang": "it"}
+    for i in range(6):
+        token = login(client, mailer, email=f"u{i}@acme.it", ip=f"3.3.3.{i}")
+        queue(llm, FactsUpdate(**FACTS), QUESTION)
+        r = client.post("/audits", json=body, headers={**auth(token), "X-Forwarded-For": "4.4.4.4"})
+        assert r.status_code == 200, r.text
+    token = login(client, mailer, email="u6@acme.it", ip="3.3.3.6")
+    calls = len(llm.calls)
+    r = client.post("/audits", json=body, headers={**auth(token), "X-Forwarded-For": "4.4.4.4"})
+    assert (r.status_code, r.json()) == (429, {"error": "too_many_audits"})
+    assert len(llm.calls) == calls
+    assert store.audits_started("u6@acme.it") == 0
+    queue(llm, FactsUpdate(**FACTS), QUESTION)
+    r = client.post("/audits", json=body, headers={**auth(token), "X-Forwarded-For": "4.4.4.5"})
+    assert r.status_code == 200
+    clock.now = NOW + timedelta(days=1)
+    token = login(client, mailer, email="u7@acme.it", ip="3.3.3.7")
+    queue(llm, FactsUpdate(**FACTS), QUESTION)
+    r = client.post("/audits", json=body, headers={**auth(token), "X-Forwarded-For": "4.4.4.4"})
+    assert r.status_code == 200
 
 
 def test_map_refused_when_quota_used_by_other_audits(client, llm, mailer):

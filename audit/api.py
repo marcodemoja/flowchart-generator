@@ -35,7 +35,8 @@ from audit.store import AuditRow, Clock, MemoryStore, PgStore, Store
 log = logging.getLogger("audit.api")
 
 RETENTION = timedelta(days=90)
-UNBUILT_EXTRA = 3  # interviews a visitor may leave unbuilt on top of the quota
+UNBUILT_EXTRA = 1  # interviews a visitor may leave unbuilt on top of the quota
+AUDITS_PER_IP_PER_DAY = 6  # POST /audits from one network address per UTC day
 REPORT_HEADERS = {
     "Cache-Control": "private, no-store",
     "X-Robots-Tag": "noindex",
@@ -97,10 +98,12 @@ def _utc_now() -> datetime:
 
 
 def client_ip(request: Request) -> str:
+    """The rightmost X-Forwarded-For entry: the one the proxy in front of us (Render) appended.
+    Entries to its left are written by the client and can be anything."""
     forwarded = request.headers.get("x-forwarded-for", "")
-    first = forwarded.split(",")[0].strip()
-    if first:
-        return first
+    last = forwarded.split(",")[-1].strip()
+    if last:
+        return last
     return request.client.host if request.client else "unknown"
 
 
@@ -233,12 +236,15 @@ def create_app(
     # --- audits ---------------------------------------------------------------------------------
 
     @app.post("/audits")
-    def create_audit(body: AuditBody, s: Session = Depends(session)):
+    def create_audit(body: AuditBody, request: Request, s: Session = Depends(session)):
         daily_ceiling()
         if access.audits_left(s.email, s.partner, store=store, settings=settings) == 0:
             raise ApiError(403, "quota")
         if store.audits_started(s.email) >= _quota(s, settings) + UNBUILT_EXTRA:
             raise ApiError(403, "quota")
+        ip = client_ip(request)
+        if store.audits_started_today_by_ip(ip) >= AUDITS_PER_IP_PER_DAY:
+            raise ApiError(429, "too_many_audits")
         state = AuditState(
             audit_id=uuid.uuid4().hex, lang=body.lang, process_text=body.process_text,
             sector=body.sector, size=body.size, example_text=body.example_text,
@@ -251,7 +257,7 @@ def create_app(
             log.warning("AI failure while starting an audit")
             raise ApiError(502, "ai_unavailable") from None
         # Created only once the first question exists: a failed start leaves nothing behind.
-        store.create_audit(state, s.email, s.partner)
+        store.create_audit(state, s.email, s.partner, ip=ip)
         return {"audit_id": state.audit_id,
                 "question": question.model_dump(mode="json") if question else None}
 

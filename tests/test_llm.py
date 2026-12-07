@@ -1,3 +1,5 @@
+import logging
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -216,3 +218,22 @@ def test_map_usage_counts_toward_day(settings):
     with pytest.raises(BudgetExceeded) as e:
         BudgetMeter(store, settings).check("a1:map")
     assert e.value.scope == "day"
+
+
+def test_half_daily_budget_logs_one_warning_per_day(settings, caplog):
+    half = settings.daily_token_budget // 2
+    store = MemUsage(today=half - 100)
+    day = {"now": datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)}
+    meter = BudgetMeter(store, settings, clock=lambda: day["now"])
+    with caplog.at_level(logging.WARNING, logger="audit.llm"):
+        meter.record("a1", 50)
+        assert "50%" not in caplog.text
+        meter.record("a1", 50)  # crosses half the daily budget
+        meter.record("a2", 50)
+    warnings = [r for r in caplog.records if "50%" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "a1" not in warnings[0].getMessage() and "@" not in warnings[0].getMessage()
+    day["now"] = datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc)
+    with caplog.at_level(logging.WARNING, logger="audit.llm"):
+        meter.record("a3", 10)
+    assert len([r for r in caplog.records if "50%" in r.getMessage()]) == 2

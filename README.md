@@ -58,6 +58,11 @@ build it once with `docker build -t audit .` before the first deploy).
    Actions workflow with a `schedule` cron that calls it with `curl` works (keep the token in a repository secret,
    as the CRM's wake-up workflow does).
 5. Check `GET /health` returns `{"ok":true}`.
+6. Check the client address once on the live service. The per-network limits (codes and audits) use the
+   **rightmost** `X-Forwarded-For` entry, because Render's proxy appends the real client address there and
+   anything to its left is written by the client. Send a request with a made-up `X-Forwarded-For: 1.2.3.4` and
+   confirm (for example with a temporary log line) that the address used is your own, not `1.2.3.4`. If Render
+   ever sits behind another proxy (such as Cloudflare), the rightmost entry is that proxy and the rule must change.
 
 ## Site hand-off
 

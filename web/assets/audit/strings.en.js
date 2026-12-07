@@ -103,6 +103,7 @@ window.AUDIT_STRINGS = {
   err_invalid_email: "The email address does not look valid. Check it and try again.",
   err_disposable: "Use your work email: temporary addresses are not accepted.",
   err_too_many_codes: "You have asked for too many codes today. Try again tomorrow.",
+  err_too_many_audits: "Too many analyses were started from this connection today. Try again tomorrow.",
   err_mail_failed: "We could not send the email. Try again in a moment.",
   err_wrong_code: "The code is not right. Check it and try again.",
   err_expired: "The code has expired. Ask for a new one.",

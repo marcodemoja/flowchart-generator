@@ -18,4 +18,4 @@ ENV PORT=8000
 EXPOSE 8000
 
 # No access log: private report links carry their token in the URL path.
-CMD ["sh", "-c", "exec uvicorn audit.api:create_app --factory --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*' --no-access-log"]
+CMD ["sh", "-c", "exec uvicorn audit.api:create_app --factory --host 0.0.0.0 --port ${PORT:-8000} --no-access-log"]

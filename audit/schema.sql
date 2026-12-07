@@ -27,7 +27,9 @@ CREATE TABLE IF NOT EXISTS audits (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE audits ADD COLUMN IF NOT EXISTS building_since TIMESTAMPTZ;
+ALTER TABLE audits ADD COLUMN IF NOT EXISTS ip TEXT;  -- network address that started it
 CREATE INDEX IF NOT EXISTS audits_email ON audits (email);
+CREATE INDEX IF NOT EXISTS audits_ip_created ON audits (ip, created_at);
 
 CREATE TABLE IF NOT EXISTS report_requests (
     id          BIGSERIAL PRIMARY KEY,

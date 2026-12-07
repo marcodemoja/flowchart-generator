@@ -322,6 +322,7 @@
   }
 
   // Errors that change screen; anything else is shown in the form.
+  const SCREEN_ERRORS = ['quota', 'daily_limit', 'too_many_audits', 'insufficient', 'ai_unavailable'];
   function handle(err, f, retry) {
     const code = (err && err.code) || 'internal';
     if (retry) lastAction = retry;
@@ -332,7 +333,7 @@
       return;
     }
     if (code === 'daily_limit') prepareDailyLimit();
-    if (code === 'quota' || code === 'daily_limit' || code === 'insufficient' || code === 'ai_unavailable') {
+    if (SCREEN_ERRORS.indexOf(code) >= 0) {
       show(code);
       return;
     }

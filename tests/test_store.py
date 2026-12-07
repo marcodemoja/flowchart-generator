@@ -324,3 +324,18 @@ def test_delete_code_removes_only_that_code(store, clock):
     store.delete_code("A@b.it", "h2")
     assert store.get_code("a@b.it").code_hash == "h1"
     assert store.codes_sent_today(email="a@b.it") == 1
+
+
+def test_audits_started_today_by_ip(store, clock):
+    clock.now = NOW - timedelta(days=1)
+    store.create_audit(make_state("y1"), "a@b.it", None, ip="1.1.1.1")  # yesterday
+    clock.now = NOW
+    store.create_audit(make_state("a1"), "a@b.it", None, ip="1.1.1.1")
+    store.create_audit(make_state("a2"), "c@b.it", None, ip="1.1.1.1")
+    store.create_audit(make_state("a3"), "c@b.it", None, ip="2.2.2.2")
+    store.create_audit(make_state("a4"), "c@b.it", None)  # no address recorded
+    assert store.audits_started_today_by_ip("1.1.1.1") == 2
+    assert store.audits_started_today_by_ip("2.2.2.2") == 1
+    assert store.audits_started_today_by_ip("9.9.9.9") == 0
+    later(clock, days=1)
+    assert store.audits_started_today_by_ip("1.1.1.1") == 0

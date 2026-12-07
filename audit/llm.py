@@ -1,6 +1,8 @@
 """LLM adapter: Claude through the Anthropic SDK, fixed output shapes, token budgets."""
 
+import logging
 import re
+from datetime import date, datetime, timezone
 from typing import Literal, Protocol, TypeVar
 
 import anthropic
@@ -10,6 +12,8 @@ from audit.config import Settings
 from audit.prompts import DATA_RULE
 
 T = TypeVar("T", bound=BaseModel)
+
+log = logging.getLogger("audit.llm")
 
 # The default model thinks adaptively and thinking counts against max_tokens.
 MAX_TOKENS = 6000
@@ -45,10 +49,16 @@ class LLM(Protocol):
     def ask(self, *, system: str, user: str, schema: type[T], audit_id: str) -> T: ...
 
 
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 class BudgetMeter:
-    def __init__(self, store: UsageStore, settings: Settings):
+    def __init__(self, store: UsageStore, settings: Settings, clock=_utc_now):
         self.store = store
         self.settings = settings
+        self.clock = clock
+        self._warned_on: date | None = None  # the UTC day the half-budget warning was logged
 
     def check(self, audit_id: str) -> None:
         if self.store.tokens_today() >= self.settings.daily_token_budget:
@@ -63,6 +73,13 @@ class BudgetMeter:
 
     def record(self, audit_id: str, tokens: int) -> None:
         self.store.add_usage(audit_id, tokens)
+        today = self.clock().astimezone(timezone.utc).date()
+        if self._warned_on == today:
+            return
+        used, budget = self.store.tokens_today(), self.settings.daily_token_budget
+        if used * 2 >= budget:
+            self._warned_on = today
+            log.warning("daily token use passed 50%% of the budget: %d of %d", used, budget)
 
 
 class FakeLLM:
