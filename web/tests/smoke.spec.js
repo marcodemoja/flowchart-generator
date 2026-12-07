@@ -16,11 +16,20 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
 };
 
+const THREE_URL = '/assets/js/three.min.js';
+const SITE_THREE = process.env.SITE_THREE || '/home/user/marcodemoja.github.io/assets/js/three.min.js';
+
 let server, base, browser;
 
 before(async () => {
   server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p === THREE_URL) {  // test only: the page loads three.js from the site, which is not in this repo
+      if (!fs.existsSync(SITE_THREE)) { res.writeHead(404); res.end('not found'); return; }
+      res.writeHead(200, { 'Content-Type': TYPES['.js'] });
+      fs.createReadStream(SITE_THREE).pipe(res);
+      return;
+    }
     if (p.endsWith('/')) p += 'index.html';
     const file = path.join(ROOT, p);
     if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -507,5 +516,100 @@ test('english page uses english strings', async () => {
   await page.getByRole('heading', { level: 1, name: 'Where does AI help?' }).waitFor();
   await page.getByLabel('Your work email').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+  await context.close();
+});
+
+const DESKTOP = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 };
+const legendLabels = (loc) => loc.locator('.audit-legend li').allTextContents();
+
+test('example map canvas is present on the start page and the today/after switch changes the visible role labels', async () => {
+  assert.ok(fs.existsSync(SITE_THREE), `three.js not found at ${SITE_THREE}`);
+  const context = await browser.newContext(DESKTOP);
+  await seedSession(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await mockApi(page, { routes: { 'GET /audits/a1': () => [401, { error: 'session' }] } });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  const example = page.locator('[data-example-scene]');
+  await example.locator('canvas').waitFor();
+  assert.equal(await example.getAttribute('data-view'), '3d');
+  assert.equal(await example.locator('canvas').getAttribute('aria-hidden'), 'true');
+  assert.equal(await page.locator('[data-example-list] ol.audit-steps > li').count(), 6);
+
+  const today = example.getByRole('button', { name: 'Oggi', exact: true });
+  const after = example.getByRole('button', { name: "Con l'AI", exact: true });
+  assert.equal(await after.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await legendLabels(example), ['Regole software', 'AI', 'Persona']);
+  await today.click();
+  assert.equal(await today.getAttribute('aria-pressed'), 'true');
+  assert.equal(await after.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(await legendLabels(example), ['Persona']);
+  assert.match(await example.locator('.audit-scene-caption').textContent(), /^Oggi /);
+
+  // keyboard: one button per step opens the panel anchored to the node; Escape closes it
+  const panel = example.locator('.audit-scene-panel');
+  const key = example.getByRole('button', { name: /^Passaggio 1:/ });
+  await key.focus();
+  await page.keyboard.press('Enter');
+  await panel.waitFor();
+  assert.equal(await panel.locator('.audit-scene-panel-role').textContent(), 'Persona');
+  await after.click();
+  await panel.waitFor({ state: 'hidden' });  // a tap elsewhere closes it
+  await key.focus();
+  await page.keyboard.press('Enter');
+  await panel.waitFor();
+  assert.equal(await panel.locator('.audit-scene-panel-title').textContent(), 'Leggere la richiesta e copiare i dati');
+  assert.equal(await panel.locator('.audit-scene-panel-role').textContent(), 'AI');
+  const [p, s] = [await panel.boundingBox(), await example.boundingBox()];
+  assert.ok(p.x >= s.x && p.y >= s.y && p.x + p.width <= s.x + s.width + 0.5 && p.y + p.height <= s.y + s.height + 0.5,
+    'panel stays inside the map view');
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+
+  // a click on a node opens the same panel. Each number badge sits 0.95 units under its node and
+  // neighbouring nodes are 2.6 units apart, which gives the node's screen position.
+  const badges = example.locator('.audit-scene-badge');
+  const b3 = await badges.nth(3).boundingBox();
+  const b4 = await badges.nth(4).boundingBox();
+  const unit = Math.abs(b4.x - b3.x) / 2.6;
+  await page.mouse.click(b3.x + b3.width / 2, b3.y - 0.95 * unit);
+  await panel.waitFor();
+  assert.equal(await panel.getAttribute('data-step'), 's4');
+  await page.mouse.click(5, 5);
+  await panel.waitFor({ state: 'hidden' });
+
+  // the visitor's map gets its own scene; leaving the start screen removes the example one
+  await mockApi(page, { routes: {
+    'GET /audits/a1': (body, st) => [200, { status: 'done', question: null, map: st.mapData }],
+  } });
+  await page.reload();
+  const mapScene = page.locator('[data-screen="map"] [data-scene]');
+  await mapScene.locator('canvas').waitFor();
+  assert.equal(await page.locator('[data-example-scene] canvas').count(), 0);
+  assert.deepEqual(await legendLabels(mapScene), ['Regole software', 'AI', 'Persona', 'Da verificare']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('with reduced motion the canvas is absent and the list is present', async () => {
+  const context = await browser.newContext({ ...PHONE, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await mockApi(page);
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  const example = page.locator('[data-example-scene]');
+  await example.locator('svg.audit-map-svg').waitFor();
+  assert.equal(await page.locator('canvas').count(), 0);
+  assert.equal(await example.getAttribute('data-view'), 'svg');
+  assert.equal(await page.locator('[data-example-list] ol.audit-steps > li').count(), 6);
+  const roles = () => example.locator('svg g[data-step]').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-role')));
+  assert.deepEqual(await roles(), ['ai', 'rules', 'rules', 'person', 'rules', 'rules']);
+  assert.equal(await example.locator('svg polygon').count(), 1);
+  await example.getByRole('button', { name: 'Oggi', exact: true }).click();
+  assert.deepEqual(await roles(), ['person', 'person', 'person', 'person', 'person', 'person']);
+  assert.equal(await example.locator('svg polygon').count(), 0);
+  assert.deepEqual(await legendLabels(example), ['Persona']);
   await context.close();
 });

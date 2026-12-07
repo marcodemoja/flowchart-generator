@@ -78,17 +78,51 @@ body.audit .btn.lang{min-width:44px;padding:10px 14px}
 @keyframes audit-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.audit-spinner{animation:none;border-top-color:var(--line)}}
 
-/* the 3D scene slot (filled by scene.js when available) */
+/* the map view: switch, caption, legend, then the 3D scene (scene.js) or the still SVG */
 .audit-scene:empty{display:none}
-.audit-scene{position:relative;margin:18px 0;border-radius:18px;overflow:hidden}
+.audit-scene{margin:18px 0}
+.audit-scene-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:0 0 8px}
+.audit-switch{display:inline-flex;padding:3px;border:1px solid var(--line);border-radius:999px;background:rgba(18,32,58,.8)}
+.audit-switch-btn{font:inherit;font-size:15px;font-weight:600;min-height:40px;padding:8px 16px;border:0;border-radius:999px;
+  background:transparent;color:var(--mut);cursor:pointer}
+.audit-switch-btn[aria-pressed=true]{background:var(--paper);color:var(--bg)}
+.audit-legend{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mut)}
+.audit-legend li{display:flex;gap:6px;align-items:center}
+.audit-scene-caption{margin:0 0 10px;color:var(--mut);font-size:15px}
+.audit-scene{position:relative}
+.audit-scene-view{position:relative;border-radius:18px;border:1px solid var(--line);
+  background:radial-gradient(120% 90% at 60% 35%,var(--bg2),var(--bg) 72%)}
+.audit-scene-view>svg,.audit-scene-canvas{border-radius:17px}
+.audit-scene-stage{overflow:visible}
+.audit-scene-stage{position:relative;width:100%;min-height:180px}
+.audit-scene-canvas{display:block;width:100%;height:100%}
+.audit-map-svg{display:block;width:100%;height:auto}
+.audit-scene-badges{position:absolute;inset:0;pointer-events:none}
+.audit-scene-badge{position:absolute;left:0;top:0;font-size:13px;font-weight:800;color:var(--ink);
+  font-variant-numeric:tabular-nums;text-shadow:0 1px 6px var(--bg)}
+.audit-scene-panel{position:absolute;left:0;top:0;z-index:3;width:min(280px,calc(100% - 16px));padding:12px 14px;
+  border:1px solid var(--line);border-radius:14px;background:rgba(12,22,38,.95);box-shadow:0 8px 30px rgba(0,0,0,.4);
+  font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.audit-scene-panel p{margin:0}
+.audit-scene-panel-title{font-weight:800}
+.audit-scene-panel-role{font-weight:600;color:var(--ai);margin:2px 0 6px!important}
+.audit-scene-panel-reason{color:var(--mut)}
+/* one button per step, for keyboard users: hidden until one has focus, then shown under the scene */
+.audit-scene-keys{list-style:none;margin:0;padding:0}
+.audit-scene-keys:not(:focus-within){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);
+  clip-path:inset(50%);white-space:nowrap}
+.audit-scene-keys:focus-within{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-top:1px solid var(--line)}
+.audit-scene-keys button{font:inherit;font-size:14px;min-height:36px;padding:6px 12px;border-radius:999px;
+  border:1px solid var(--line);background:rgba(12,22,38,.9);color:var(--ink);cursor:pointer}
 
 /* step list */
 .audit-steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .audit-step{--k:var(--mut);padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--k);border-radius:6px 16px 16px 6px;
   background:rgba(18,32,58,.55);overflow-wrap:anywhere}
-.audit-step[data-role=rules]{--k:var(--sw)}
-.audit-step[data-role=ai]{--k:var(--ai)}
-.audit-step[data-role=person]{--k:var(--pe)}
+.audit-step[data-role=rules],.audit-legend [data-role=rules]{--k:var(--sw)}
+.audit-step[data-role=ai],.audit-legend [data-role=ai]{--k:var(--ai)}
+.audit-step[data-role=person],.audit-legend [data-role=person]{--k:var(--pe)}
+.audit-legend li{--k:var(--mut)}
 .audit-step-head{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
 .audit-num{flex:none;font-weight:800;color:var(--k);font-variant-numeric:tabular-nums;min-width:1.4em}
 .audit-step-facts{margin:0;display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;font-size:15px}
@@ -96,10 +130,10 @@ body.audit .btn.lang{min-width:44px;padding:10px 14px}
 .audit-step-facts dd{margin:0}
 .audit-role{font-weight:600;color:var(--k);display:flex;gap:8px;align-items:center}
 .audit-shape{display:inline-block;width:12px;height:12px;flex:none;border:2px solid var(--k);background:transparent}
-.audit-step[data-role=rules] .audit-shape{border-radius:2px;background:rgba(140,200,255,.25)}
-.audit-step[data-role=ai] .audit-shape{transform:rotate(45deg) scale(.85);background:rgba(255,198,92,.25)}
-.audit-step[data-role=person] .audit-shape{border-radius:50%;background:rgba(255,159,191,.25)}
-.audit-step[data-role=verify] .audit-shape{border-radius:50%;border-style:dashed}
+:is(.audit-step,.audit-legend li)[data-role=rules] .audit-shape{border-radius:2px;background:rgba(140,200,255,.25)}
+:is(.audit-step,.audit-legend li)[data-role=ai] .audit-shape{transform:rotate(45deg) scale(.85);background:rgba(255,198,92,.25)}
+:is(.audit-step,.audit-legend li)[data-role=person] .audit-shape{border-radius:50%;background:rgba(255,159,191,.25)}
+:is(.audit-step,.audit-legend li)[data-role=verify] .audit-shape{border-radius:50%;border-style:dashed}
 .audit-quote{margin:10px 0 0}
 .audit-quote figcaption{font-size:13px;color:var(--mut);margin-bottom:2px}
 .audit-quote blockquote{margin:0;padding-left:12px;border-left:2px solid var(--line);font-style:italic;color:var(--mut)}

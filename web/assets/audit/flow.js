@@ -60,13 +60,179 @@
     scenes = [];
   }
 
+  // The map view: today / after switch, a one-line caption, the role legend and the stage, which holds
+  // the 3D scene (scene.js) or, without WebGL or with reduced motion, a still SVG.
   function mountScene(container, map) {
-    if (typeof window.mountScene !== 'function' || !container) return;
+    if (!container || !map) return;
     try {
-      scenes.push(window.mountScene(container, map, { mode: 'after', strings: S }));
+      scenes.push(mountMapView(container, map));
     } catch (e) {
       container.textContent = '';  // the list below is always there
     }
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = String(text);
+    return n;
+  }
+
+  const KIND_ORDER = ['rules', 'ai', 'person', 'verify'];
+  function stepKind(step, mode) {
+    if (mode !== 'after') return 'person';
+    return step.role && !step.to_verify ? step.role.main : 'verify';
+  }
+
+  function mountMapView(container, map) {
+    container.textContent = '';
+    let mode = 'after';
+    const bar = el('div', 'audit-scene-bar');
+    const group = el('div', 'audit-switch');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', S.mode_label);
+    const buttons = {};
+    ['today', 'after'].forEach((m) => {
+      const b = el('button', 'audit-switch-btn', S['mode_' + m]);
+      b.type = 'button';
+      b.setAttribute('data-mode', m);
+      b.addEventListener('click', () => setMode(m));
+      buttons[m] = b;
+      group.appendChild(b);
+    });
+    const legend = el('ul', 'audit-legend');
+    legend.setAttribute('aria-label', S.legend_label);
+    bar.append(group, legend);
+    const caption = el('p', 'audit-scene-caption');
+    const stage = el('div', 'audit-scene-view');
+    container.append(bar, caption, stage);
+
+    const AS = window.AuditScene;
+    let scene = null;
+    if (AS && AS.canRender3D()) {
+      try {
+        scene = AS.mountScene(stage, map, { mode, strings: S });
+      } catch (e) {
+        scene = null;
+        stage.textContent = '';
+      }
+    }
+    container.setAttribute('data-view', scene ? '3d' : 'svg');
+
+    function setMode(m) {
+      mode = m;
+      Object.keys(buttons).forEach((k) => buttons[k].setAttribute('aria-pressed', String(k === m)));
+      caption.textContent = S['caption_' + m];
+      legend.textContent = '';
+      const kinds = new Set((map.steps || []).map((s) => stepKind(s, m)));
+      KIND_ORDER.filter((k) => kinds.has(k)).forEach((k) => {
+        const li = el('li');
+        li.setAttribute('data-role', k);
+        const shape = el('span', 'audit-shape');
+        shape.setAttribute('aria-hidden', 'true');
+        li.append(shape, document.createTextNode(k === 'verify' ? S.to_verify : S['role_' + k]));
+        legend.appendChild(li);
+      });
+      if (scene) scene.setMode(m);
+      else drawSvg(stage, map, m);
+    }
+    setMode(mode);
+
+    return {
+      destroy() {
+        if (scene) scene.destroy();
+        container.textContent = '';
+      },
+    };
+  }
+
+  // --- still map: the same drawing as the report (audit/report.py map_svg) ---------------------
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const SVG_BG = '#0C1626';
+  const SVG_COLOURS = { rules: '#8CC8FF', ai: '#FFC65C', person: '#FF9FBF' };
+  const SVG_VERIFY = '#B8C4D4';
+  const PER_ROW = 4, CELL_W = 240, CELL_H = 185, PAD = 20, SR = 26;
+  const LABEL_FONT = 20, NUM_FONT = 22, LABEL_WRAP = 22, LABEL_LINE_H = 24;
+
+  function svgEl(tag, attrs, text) {
+    const n = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs || {}).forEach((k) => n.setAttribute(k, String(attrs[k])));
+    if (text !== undefined) n.textContent = String(text);
+    return n;
+  }
+
+  // Like Python's textwrap.wrap(width, break_long_words=True, max_lines=3, placeholder="…").
+  function wrap(text, width, maxLines) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = '';
+    words.forEach((w) => {
+      while (w.length > width) {
+        const room = line ? width - line.length - 1 : width;
+        if (room <= 0) { lines.push(line); line = ''; continue; }
+        lines.push(line ? line + ' ' + w.slice(0, room) : w.slice(0, room));
+        line = '';
+        w = w.slice(room);
+      }
+      if (!line) line = w;
+      else if (line.length + 1 + w.length <= width) line += ' ' + w;
+      else { lines.push(line); line = w; }
+    });
+    if (line) lines.push(line);
+    if (lines.length <= maxLines) return lines.length ? lines : [''];
+    const out = lines.slice(0, maxLines);
+    let lastLine = out[maxLines - 1];
+    while (lastLine.length + 1 > width && lastLine.indexOf(' ') > 0) lastLine = lastLine.slice(0, lastLine.lastIndexOf(' '));
+    out[maxLines - 1] = lastLine.slice(0, width - 1) + '…';
+    return out;
+  }
+
+  function svgShape(kind, cx, cy) {
+    if (kind === 'verify') {
+      return svgEl('circle', { cx, cy, r: SR, fill: 'none', stroke: SVG_VERIFY, 'stroke-width': 3,
+        'stroke-dasharray': '6 5' });
+    }
+    const c = SVG_COLOURS[kind];
+    const paint = { fill: c, 'fill-opacity': 0.18, stroke: c, 'stroke-width': 3 };
+    if (kind === 'rules') {
+      return svgEl('rect', Object.assign({ x: cx - SR, y: cy - SR, width: 2 * SR, height: 2 * SR, rx: 4 }, paint));
+    }
+    if (kind === 'ai') {
+      const pts = `${cx},${cy - SR - 4} ${cx + SR + 4},${cy} ${cx},${cy + SR + 4} ${cx - SR - 4},${cy}`;
+      return svgEl('polygon', Object.assign({ points: pts }, paint));
+    }
+    return svgEl('circle', Object.assign({ cx, cy, r: SR }, paint));
+  }
+
+  function drawSvg(stage, map, mode) {
+    const steps = map.steps || [];
+    const n = steps.length;
+    const rows = Math.max(1, Math.ceil(n / PER_ROW));
+    const cols = Math.min(PER_ROW, Math.max(n, 1));
+    const w = cols * CELL_W + 2 * PAD, h = rows * CELL_H + 2 * PAD;
+    const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', class: 'audit-map-svg', 'data-mode': mode });
+    svg.setAttribute('aria-label', S.h_map);
+    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: w, height: h, fill: SVG_BG }));
+    steps.forEach((s, i) => {
+      const row = Math.floor(i / PER_ROW), col = i % PER_ROW;
+      const cx = PAD + col * CELL_W + CELL_W / 2, cy = PAD + row * CELL_H + 45;
+      if (col < PER_ROW - 1 && i < n - 1) {
+        svg.appendChild(svgEl('line', { x1: cx + SR + 8, y1: cy, x2: cx + CELL_W - SR - 8, y2: cy,
+          stroke: '#3A4B63', 'stroke-width': 2 }));
+      }
+      const g = svgEl('g', { 'data-row': row, 'data-step': s.id, 'data-role': stepKind(s, mode) });
+      g.appendChild(svgShape(stepKind(s, mode), cx, cy));
+      g.appendChild(svgEl('text', { x: cx, y: cy + 8, 'text-anchor': 'middle', 'font-size': NUM_FONT, fill: '#FFFFFF',
+        'font-family': 'Helvetica, Arial, sans-serif' }, i + 1));
+      wrap(s.title, LABEL_WRAP, 3).forEach((line, k) => {
+        g.appendChild(svgEl('text', { x: cx, y: cy + SR + 28 + LABEL_LINE_H * k, 'text-anchor': 'middle',
+          'font-size': LABEL_FONT, fill: '#E6EDF7', 'font-family': 'Helvetica, Arial, sans-serif' }, line));
+      });
+      svg.appendChild(g);
+    });
+    stage.textContent = '';
+    stage.appendChild(svg);
   }
 
   // --- errors and busy state --------------------------------------------------------------------

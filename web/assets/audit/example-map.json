@@ -1,0 +1,338 @@
+{
+  "audit_id": "example",
+  "lang": "it",
+  "main_finding": "Quasi tutto il tempo di un preventivo va nel ricopiare dati e prezzi da un programma all'altro: è lavoro a regole fisse, che il software può fare da solo.",
+  "steps": [
+    {
+      "id": "s1",
+      "title": "Leggere la richiesta e copiare i dati",
+      "quote": "Leggiamo l'email del cliente e copiamo nome, articoli e quantità nel gestionale.",
+      "weight": 6,
+      "applies_to_share": 1.0,
+      "judgement": {
+        "input": "free",
+        "criteria": "rules",
+        "error_cost": "medium",
+        "authority": false,
+        "ready_made": false
+      },
+      "role": {
+        "rule": 4,
+        "main": "ai",
+        "also": "rules_check",
+        "check": "person_uncertain",
+        "remaining_share": 0.25
+      },
+      "reason": "Le richieste arrivano come testo libero, ma cosa estrarre è chiaro: l'AI legge, le regole software controllano i dati e una persona vede i casi incerti.",
+      "to_verify": false
+    },
+    {
+      "id": "s2",
+      "title": "Controllare i prezzi nel listino",
+      "quote": "Per ogni articolo cerchiamo il prezzo nel listino.",
+      "weight": 5,
+      "applies_to_share": 1.0,
+      "judgement": {
+        "input": "structured",
+        "criteria": "rules",
+        "error_cost": "low",
+        "authority": false,
+        "ready_made": true
+      },
+      "role": {
+        "rule": 3,
+        "main": "rules",
+        "also": "none",
+        "check": "none",
+        "remaining_share": 0.0
+      },
+      "reason": "Dati strutturati e criterio fisso: lo fanno le regole software.",
+      "to_verify": false
+    },
+    {
+      "id": "s3",
+      "title": "Calcolare il totale con gli sconti",
+      "quote": "Calcoliamo il totale con gli sconti previsti dal listino.",
+      "weight": 8,
+      "applies_to_share": 1.0,
+      "judgement": {
+        "input": "structured",
+        "criteria": "rules",
+        "error_cost": "low",
+        "authority": false,
+        "ready_made": false
+      },
+      "role": {
+        "rule": 3,
+        "main": "rules",
+        "also": "none",
+        "check": "none",
+        "remaining_share": 0.0
+      },
+      "reason": "Il calcolo segue regole precise: lo fanno le regole software.",
+      "to_verify": false
+    },
+    {
+      "id": "s4",
+      "title": "Approvare lo sconto oltre il 10%",
+      "quote": "Circa 3 richieste su 10 hanno uno sconto oltre il 10%, e lì decide il titolare.",
+      "weight": 3,
+      "applies_to_share": 0.3,
+      "judgement": {
+        "input": "free",
+        "criteria": "judgement",
+        "error_cost": "high",
+        "authority": true,
+        "ready_made": false
+      },
+      "role": {
+        "rule": 1,
+        "main": "person",
+        "also": "ai_prepares",
+        "check": "none",
+        "remaining_share": 1.0
+      },
+      "reason": "È una decisione che spetta al titolare: l'AI può preparargli i dati, ma decide lui.",
+      "to_verify": false
+    },
+    {
+      "id": "s5",
+      "title": "Preparare il preventivo in PDF",
+      "quote": "Prepariamo il PDF del preventivo dal gestionale.",
+      "weight": 8,
+      "applies_to_share": 1.0,
+      "judgement": {
+        "input": "structured",
+        "criteria": "rules",
+        "error_cost": "low",
+        "authority": false,
+        "ready_made": true
+      },
+      "role": {
+        "rule": 3,
+        "main": "rules",
+        "also": "none",
+        "check": "none",
+        "remaining_share": 0.0
+      },
+      "reason": "Il documento nasce dai dati già controllati: lo fanno le regole software.",
+      "to_verify": false
+    },
+    {
+      "id": "s6",
+      "title": "Inviare il preventivo al cliente",
+      "quote": "Mandiamo il PDF al cliente via email.",
+      "weight": 5,
+      "applies_to_share": 1.0,
+      "judgement": {
+        "input": "structured",
+        "criteria": "rules",
+        "error_cost": "low",
+        "authority": false,
+        "ready_made": true
+      },
+      "role": {
+        "rule": 3,
+        "main": "rules",
+        "also": "none",
+        "check": "none",
+        "remaining_share": 0.0
+      },
+      "reason": "Un invio con dati già pronti: lo fanno le regole software.",
+      "to_verify": false
+    }
+  ],
+  "numbers": {
+    "volume_per_week": 30.0,
+    "minutes_per_case": 35.0,
+    "cases_per_month": 129.9,
+    "hours_today": 71.2285,
+    "hours_after_expected": 5.196,
+    "hours_after_cautious": 8.4435,
+    "person_cases_share": 0.4750000000000001
+  },
+  "build": {
+    "points": 11,
+    "size": "medium",
+    "buy_step_ids": [
+      "s2",
+      "s5",
+      "s6"
+    ],
+    "build_step_ids": [
+      "s1",
+      "s3"
+    ]
+  },
+  "missing": [],
+  "partner": null,
+  "en": {
+    "audit_id": "example",
+    "lang": "en",
+    "main_finding": "Nearly all the time spent on a quote goes into copying data and prices from one program to another: this is fixed-rule work that software can do on its own.",
+    "steps": [
+      {
+        "id": "s1",
+        "title": "Read the request and copy the data",
+        "quote": "We read the customer's email and copy name, items and quantities into the management software.",
+        "weight": 6,
+        "applies_to_share": 1.0,
+        "judgement": {
+          "input": "free",
+          "criteria": "rules",
+          "error_cost": "medium",
+          "authority": false,
+          "ready_made": false
+        },
+        "role": {
+          "rule": 4,
+          "main": "ai",
+          "also": "rules_check",
+          "check": "person_uncertain",
+          "remaining_share": 0.25
+        },
+        "reason": "Requests come in as free text, but what to extract is clear: AI reads, software rules check the data and a person looks at the uncertain cases.",
+        "to_verify": false
+      },
+      {
+        "id": "s2",
+        "title": "Look up prices in the price list",
+        "quote": "For each item we look up the price in the price list.",
+        "weight": 5,
+        "applies_to_share": 1.0,
+        "judgement": {
+          "input": "structured",
+          "criteria": "rules",
+          "error_cost": "low",
+          "authority": false,
+          "ready_made": true
+        },
+        "role": {
+          "rule": 3,
+          "main": "rules",
+          "also": "none",
+          "check": "none",
+          "remaining_share": 0.0
+        },
+        "reason": "Structured data and a fixed criterion: software rules do it.",
+        "to_verify": false
+      },
+      {
+        "id": "s3",
+        "title": "Work out the total with discounts",
+        "quote": "We work out the total with the discounts set in the price list.",
+        "weight": 8,
+        "applies_to_share": 1.0,
+        "judgement": {
+          "input": "structured",
+          "criteria": "rules",
+          "error_cost": "low",
+          "authority": false,
+          "ready_made": false
+        },
+        "role": {
+          "rule": 3,
+          "main": "rules",
+          "also": "none",
+          "check": "none",
+          "remaining_share": 0.0
+        },
+        "reason": "The calculation follows precise rules: software rules do it.",
+        "to_verify": false
+      },
+      {
+        "id": "s4",
+        "title": "Approve discounts above 10%",
+        "quote": "About 3 requests in 10 have a discount above 10%, and there the owner decides.",
+        "weight": 3,
+        "applies_to_share": 0.3,
+        "judgement": {
+          "input": "free",
+          "criteria": "judgement",
+          "error_cost": "high",
+          "authority": true,
+          "ready_made": false
+        },
+        "role": {
+          "rule": 1,
+          "main": "person",
+          "also": "ai_prepares",
+          "check": "none",
+          "remaining_share": 1.0
+        },
+        "reason": "This decision belongs to the owner: AI can prepare the figures, but the owner decides.",
+        "to_verify": false
+      },
+      {
+        "id": "s5",
+        "title": "Prepare the quote as a PDF",
+        "quote": "We prepare the quote PDF from the management software.",
+        "weight": 8,
+        "applies_to_share": 1.0,
+        "judgement": {
+          "input": "structured",
+          "criteria": "rules",
+          "error_cost": "low",
+          "authority": false,
+          "ready_made": true
+        },
+        "role": {
+          "rule": 3,
+          "main": "rules",
+          "also": "none",
+          "check": "none",
+          "remaining_share": 0.0
+        },
+        "reason": "The document is built from data already checked: software rules do it.",
+        "to_verify": false
+      },
+      {
+        "id": "s6",
+        "title": "Send the quote to the customer",
+        "quote": "We email the PDF to the customer.",
+        "weight": 5,
+        "applies_to_share": 1.0,
+        "judgement": {
+          "input": "structured",
+          "criteria": "rules",
+          "error_cost": "low",
+          "authority": false,
+          "ready_made": true
+        },
+        "role": {
+          "rule": 3,
+          "main": "rules",
+          "also": "none",
+          "check": "none",
+          "remaining_share": 0.0
+        },
+        "reason": "Sending with the data ready: software rules do it.",
+        "to_verify": false
+      }
+    ],
+    "numbers": {
+      "volume_per_week": 30.0,
+      "minutes_per_case": 35.0,
+      "cases_per_month": 129.9,
+      "hours_today": 71.2285,
+      "hours_after_expected": 5.196,
+      "hours_after_cautious": 8.4435,
+      "person_cases_share": 0.4750000000000001
+    },
+    "build": {
+      "points": 11,
+      "size": "medium",
+      "buy_step_ids": [
+        "s2",
+        "s5",
+        "s6"
+      ],
+      "build_step_ids": [
+        "s1",
+        "s3"
+      ]
+    },
+    "missing": [],
+    "partner": null
+  }
+}

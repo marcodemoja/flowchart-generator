@@ -76,6 +76,16 @@ window.AUDIT_STRINGS = {
   sent_to: "Lo ricevi a {email} tra pochi minuti, con il PDF e il link privato. Se non lo trovi, guarda anche nella posta indesiderata.",
   mail_link_subject: "Dove serve l'AI?",
 
+  // --- map view ---
+  mode_label: "Mostra il processo",
+  mode_today: "Oggi",
+  mode_after: "Con l'AI",
+  caption_today: "Oggi una persona svolge ogni passaggio, per ogni caso.",
+  caption_after: "Con l'AI ogni passaggio va a regole software, AI o una persona; i casi da controllare passano da una persona.",
+  legend_label: "Legenda",
+  scene_keys_label: "Apri il dettaglio di un passaggio",
+  step_button: "Passaggio {n}: {title}",
+
   // --- form checks ---
   need_email: "Scrivi la tua email di lavoro.",
   need_code: "Scrivi il codice di 6 cifre che hai ricevuto.",

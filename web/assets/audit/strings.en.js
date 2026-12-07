@@ -78,6 +78,16 @@ window.AUDIT_STRINGS = {
   sent_to: "It reaches {email} in a few minutes, with the PDF and the private link. If you can't find it, check your spam folder too.",
   mail_link_subject: "Where does AI help?",
 
+  // --- map view ---
+  mode_label: "Show the process",
+  mode_today: "Today",
+  mode_after: "With AI",
+  caption_today: "Today a person does every step, for every case.",
+  caption_after: "With AI each step goes to software rules, AI or a person; the cases to check go to a person.",
+  legend_label: "Legend",
+  scene_keys_label: "Open the details of a step",
+  step_button: "Step {n}: {title}",
+
   // --- form checks ---
   need_email: "Enter your work email.",
   need_code: "Enter the 6-digit code you received.",
