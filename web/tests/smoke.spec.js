@@ -325,7 +325,7 @@ test('the emailed link reopens the audit after the email check', async () => {
   page.setDefaultTimeout(10000);
   const api = await mockApi(page);
   api.status = 'done'; api.map = api.mapData;
-  await page.addInitScript(() => {  // a draft from earlier in the tab is left alone
+  await page.addInitScript(() => {  // a stale draft from earlier in the tab is dropped by the link
     if (!sessionStorage.getItem('audit.draft')) sessionStorage.setItem('audit.draft', '{"process_text":"x"}');
   });
   await page.goto(`${base}/it/dove-serve-ai/?a=a1`);
@@ -337,7 +337,7 @@ test('the emailed link reopens the audit after the email check', async () => {
   assert.equal(get[0].auth, 'Bearer tok-1');
   assert.equal(api.calls.some((c) => c.key === 'POST /audits'), false);
   assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.resume')), null);
-  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.draft')), '{"process_text":"x"}');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.draft')), null);
   await context.close();
 });
 
@@ -352,6 +352,57 @@ test('an emailed link to a missing audit lands on the process screen', async () 
   await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
   const stored = await page.evaluate(() => [sessionStorage.getItem('audit.resume'), sessionStorage.getItem('audit.id')]);
   assert.deepEqual(stored, [null, null]);
+  await context.close();
+});
+
+test('resume link: no edit button, a 401 on restore keeps the link, re-verify resumes the same audit', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  let gets = 0;
+  const api = await mockApi(page, { routes: { 'GET /audits/a1': (body, st) => {
+    gets += 1;
+    if (gets === 1) return [401, { error: 'session' }];
+    return [200, { status: 'done', question: null, map: st.mapData }];
+  } } });
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('audit.draft')) sessionStorage.setItem('audit.draft', '{"process_text":"x"}');
+  });
+  await page.goto(`${base}/it/dove-serve-ai/?a=a1`);
+  await begin(page);
+  const box = page.locator('[data-screen="email"]');
+  await box.getByRole('heading', { level: 1, name: 'Conferma la tua email' }).waitFor();
+  assert.equal(await box.locator('[data-action="edit-process"]').isVisible(), false);
+  await confirmEmail(page);
+  await box.getByText('La sessione è scaduta', { exact: false }).waitFor();
+  assert.equal(await box.locator('[data-action="edit-process"]').isVisible(), false);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.resume')), 'a1');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.draft')), null);
+  await confirmEmail(page);
+  await page.locator('[data-screen="map"] ol.audit-steps > li').first().waitFor();
+  assert.equal(gets, 2);
+  assert.equal(api.calls.some((c) => c.key === 'POST /audits'), false);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.resume')), null);
+  await context.close();
+});
+
+test('the loading screen shows between the email check and the first question', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await mockApi(page);
+  await page.route((url) => url.pathname === '/audits', async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await startAudit(page);
+  await page.locator('[data-screen="loading"]').getByRole('heading', { level: 1, name: 'Un momento' }).waitFor();
+  release();
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
+  assert.equal(await page.locator('[data-screen="loading"]').isVisible(), false);
   await context.close();
 });
 

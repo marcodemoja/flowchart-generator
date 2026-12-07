@@ -371,6 +371,8 @@
     clearInvalid(f);
     const saved = ss.get(K.email);
     if (saved && !f.elements.email.value) f.elements.email.value = saved;
+    const edit = $('[data-action="edit-process"]', f);
+    if (edit) edit.hidden = !!ss.get(K.resume);  // a pending resume link has no process to edit
     show('email');
   }
 
@@ -420,16 +422,18 @@
         const resume = ss.get(K.resume);
         if (resume) {
           // Back from the emailed link: reopen that audit (a 404 lands on the process screen).
-          // The draft, if any, stays as it is.
-          ss.del(K.resume); ss.del(K.qn);
+          // The stale draft goes, so a later verify can never start a second audit from it. K.resume is
+          // deleted by restore() once it succeeds; a session error keeps it for the next verify.
+          ss.del(K.draft); ss.del(K.qn);
           ss.set(K.id, resume);
-          restore();
+          await restore();
           return;
         }
         if (res.audits_left === 0) { show('quota'); return; }
         // The process was written before the email: start the audit with it right away.
         const d = readDraft();
         if (!d) { showProcess(); return; }
+        show('loading');
         await createAudit(d);
       } catch (err) {
         handle(err, f);
@@ -541,6 +545,7 @@
       ss.set(K.id, res.audit_id);
       ss.set(K.qn, 1);
       ss.del(K.draft);
+      lastAction = null;  // a later error screen must not re-run retryCreate
       if (res.question) showQuestion(res.question, 1);
       else showExample();
     } catch (err) {
@@ -822,12 +827,14 @@
     try {
       const res = await api.getAudit(token(), auditId());
       if (seq !== screenSeq) return;
+      ss.del(K.resume);
       if (res.map) showMap(res.map);
       else if (res.question) showQuestion(res.question, Number(ss.get(K.qn) || 1));
       else if (res.status === 'building') { show('building'); poll(Date.now()); }
       else showExample();
     } catch (err) {
       if (seq !== screenSeq) return;
+      if (err && err.code === 'not_found') ss.del(K.resume);  // nothing to resume any more
       handle(err, null, restore);
     }
   }
@@ -864,8 +871,8 @@
     if (partner && ID_RE.test(partner)) ss.set(K.partner, partner);
     const resume = params.get('a');
     if (resume && ID_RE.test(resume)) {
-      if (token() && !auditId()) ss.set(K.id, resume);
-      else if (!token()) ss.set(K.resume, resume);
+      if (token() && !auditId()) { ss.set(K.id, resume); ss.del(K.draft); }
+      else if (!token()) { ss.set(K.resume, resume); ss.del(K.draft); }
     }
     show('start', { noFocus: true });
     loadExample();  // always: the start page may come back
