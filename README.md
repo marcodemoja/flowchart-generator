@@ -26,11 +26,25 @@ The smoke test loads three.js from the site repository, which is not in this rep
 
 Required: `SESSION_SECRET`, `PUBLIC_BASE_URL`, `SITE_BASE_URL`, `NOTIFY_EMAIL`, `ADMIN_TOKEN`, `JOBS_TOKEN`.
 
-Optional: `DATABASE_URL` (empty = in-memory store, dev only), `ANTHROPIC_API_KEY`, `AUDIT_MODEL`
-(default `claude-sonnet-5-5`), `ALLOWED_ORIGINS` (JSON list), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+Optional: `DATABASE_URL` (empty = in-memory store, dev only), `ANTHROPIC_API_KEY`, `INTERVIEW_MODEL`
+(default `claude-haiku-5-5`), `MAP_MODEL` (default `claude-sonnet-5-5`), `ALLOWED_ORIGINS` (JSON list), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
 `SMTP_PASSWORD`, `MAIL_FROM`, `AUDITS_PER_EMAIL`, `PARTNERS` (JSON dict), `MAX_QUESTIONS`,
 `AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`.
 `MAIL_FROM` is required as soon as `SMTP_HOST` is set (the service refuses to start without it).
+
+## Measuring cost
+
+Every model call logs one line without personal data:
+`llm_call kind=<schema> model=<model> in=<n> out=<n> cache_read=<n> cache_write=<n> audit=<audit_id>`
+(map calls use `audit=<audit_id>:map`). To price one audit, grep the lines for its id, add up the tokens per
+model and multiply by the price per million tokens. Prices as of 2026-11 (check the Anthropic pricing page):
+
+| Model | Input | Output | Cache read |
+|---|---|---|---|
+| `claude-haiku-5-5` (interview) | $0.10 | $0.50 | |
+| `claude-sonnet-5-5` (map) | $2 | $10 | $0.10 |
+
+Run about 10 real audits and average. Also set a monthly spend limit in the Anthropic Console.
 
 ## Operations notes
 
@@ -52,7 +66,7 @@ build it once with `docker build -t audit .` before the first deploy).
 3. Set the variables (all are `sync: false`: they are typed in Render, never committed). Required:
    `SESSION_SECRET`, `PUBLIC_BASE_URL` (the service's own URL), `SITE_BASE_URL`, `NOTIFY_EMAIL`, `ADMIN_TOKEN`,
    `JOBS_TOKEN`. Needed in practice: `DATABASE_URL`, `ANTHROPIC_API_KEY`, `ALLOWED_ORIGINS` (JSON list that
-   includes the site origin), the `SMTP_*` variables and `MAIL_FROM`. Optional: `AUDIT_MODEL`, `PARTNERS`,
+   includes the site origin), the `SMTP_*` variables and `MAIL_FROM`. Optional: `INTERVIEW_MODEL`, `MAP_MODEL`, `PARTNERS`,
    `AUDITS_PER_EMAIL`, `MAX_QUESTIONS` and the budgets (`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`,
    `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`).
 4. Turn on the daily cleanup. `.github/workflows/cleanup.yml` calls `POST /jobs/cleanup` every day (and on demand

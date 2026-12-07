@@ -11,7 +11,9 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
-      - key: AUDIT_MODEL
+      - key: INTERVIEW_MODEL
+        sync: false
+      - key: MAP_MODEL
         sync: false
       - key: SESSION_SECRET
         sync: false

@@ -166,6 +166,22 @@ def built_audit(client, llm, token) -> str:
     return audit_id
 
 
+def test_interview_and_map_calls_use_separate_llms(cfg, store, mailer, clock):
+    interview, mapper = FakeLLM({}), FakeLLM({})
+    c = TestClient(create_app(settings=cfg, store=store, llm=interview, map_llm=mapper,
+                              mailer=mailer, clock=clock))
+    token = login(c, mailer)
+    audit_id = start_audit(c, interview, token)
+    finish_interview(c, interview, token, audit_id)
+    queue_map(mapper)
+    r = c.post(f"/audits/{audit_id}/map", headers=auth(token))
+    assert r.status_code == 200, r.text
+    assert {call[0] for call in interview.calls} == {FactsUpdate, type(QUESTION)}
+    assert {call[0] for call in mapper.calls} >= {StepsProposal}
+    assert not {call[0] for call in mapper.calls} & {FactsUpdate, type(QUESTION)}
+    assert not any(call[0] is StepsProposal for call in interview.calls)
+
+
 # --- happy path ---------------------------------------------------------------------------------
 
 def test_health(client):

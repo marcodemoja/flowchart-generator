@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     database_url: str = ""  # empty -> MemoryStore (local dev only)
     anthropic_api_key: str = ""
-    audit_model: str = "claude-sonnet-5-5"
+    interview_model: str = "claude-haiku-5-5"
+    map_model: str = "claude-sonnet-5-5"
     session_secret: str
     allowed_origins: list[str] = []
     public_base_url: str  # this service, for private report links

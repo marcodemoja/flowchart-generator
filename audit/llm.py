@@ -101,8 +101,9 @@ class FakeLLM:
 
 
 class AnthropicLLM:
-    def __init__(self, settings: Settings, meter: BudgetMeter, client=None):
+    def __init__(self, settings: Settings, meter: BudgetMeter, model: str, client=None):
         self.settings = settings
+        self.model = model
         self.meter = meter
         # 90 s per request and one SDK retry: a hung call must end well before a map build looks
         # stale to a second request (store.BUILD_STALE_AFTER).
@@ -115,9 +116,15 @@ class AnthropicLLM:
         # everything else stays verbatim (quotes are matched against it later).
         safe_user = _WRAPPER_TAG.sub(r"<\1visitor-text", user)
         request = dict(
-            model=self.settings.audit_model,
+            model=self.model,
             max_tokens=MAX_TOKENS,
-            system=f"{DATA_RULE}\n\n{system}",
+            system=[
+                {
+                    "type": "text",
+                    "text": f"{DATA_RULE}\n\n{system}",
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
             messages=[
                 {
                     "role": "user",
@@ -136,9 +143,14 @@ class AnthropicLLM:
         for _ in range(2):  # first try + one retry on invalid output
             self.meter.check(audit_id)
             response = self.client.messages.create(**request)
-            self.meter.record(
+            usage = response.usage
+            self.meter.record(audit_id, usage.input_tokens + usage.output_tokens)
+            log.info(
+                "llm_call kind=%s model=%s in=%d out=%d cache_read=%d cache_write=%d audit=%s",
+                schema.__name__, self.model, usage.input_tokens, usage.output_tokens,
+                getattr(usage, "cache_read_input_tokens", 0) or 0,
+                getattr(usage, "cache_creation_input_tokens", 0) or 0,
                 audit_id,
-                response.usage.input_tokens + response.usage.output_tokens,
             )
             if response.stop_reason == "refusal":
                 raise LLMOutputError(f"model refused for {schema.__name__}")

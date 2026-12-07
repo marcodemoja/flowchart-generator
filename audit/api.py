@@ -148,6 +148,7 @@ def create_app(
     settings: Settings | None = None,
     store: Store | None = None,
     llm: LLM | None = None,
+    map_llm: LLM | None = None,
     mailer: Mailer | None = None,
     clock: Clock | None = None,
 ) -> FastAPI:
@@ -162,7 +163,15 @@ def create_app(
     if llm is None:
         if not settings.anthropic_api_key:
             raise RuntimeError("ANTHROPIC_API_KEY is not set")
-        llm = AnthropicLLM(settings, BudgetMeter(store, settings))
+        meter = BudgetMeter(store, settings)
+        client = anthropic.Anthropic(
+            api_key=settings.anthropic_api_key, timeout=90.0, max_retries=1,
+        )
+        llm = AnthropicLLM(settings, meter, settings.interview_model, client=client)
+        if map_llm is None:
+            map_llm = AnthropicLLM(settings, meter, settings.map_model, client=client)
+    if map_llm is None:
+        map_llm = llm  # an injected llm serves both
     if settings.smtp_host and not settings.mail_from.strip():
         raise RuntimeError("MAIL_FROM is not set: it is required when SMTP_HOST is set")
     if mailer is None:
@@ -349,7 +358,7 @@ def create_app(
         saved = False
         try:
             current = store.load_audit(audit_id)  # the state as it was when the claim was taken
-            m = build_map(current.state, llm, _partner_name(current.partner, settings),
+            m = build_map(current.state, map_llm, _partner_name(current.partner, settings),
                           budget_key=f"{audit_id}{MAP_SUFFIX}")
             store.save_map(audit_id, m)
             saved = True
