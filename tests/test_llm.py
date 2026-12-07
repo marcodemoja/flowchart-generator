@@ -188,3 +188,31 @@ def test_closing_tag_in_user_text_cannot_escape_wrapper(settings):
     assert content.endswith("</visitor_text>")
     assert content.count("<visitor_text>") == 1
     assert "do evil" in content
+
+
+def test_map_key_uses_map_budget(settings):
+    store = MemUsage()
+    store.usage["a1"] = Usage(calls=settings.audit_call_budget, tokens=settings.audit_token_budget)
+    store.usage["a1:map"] = Usage(calls=settings.map_call_budget - 1, tokens=0)
+    BudgetMeter(store, settings).check("a1:map")  # the interview budget does not apply
+    with pytest.raises(BudgetExceeded) as e:
+        BudgetMeter(store, settings).check("a1")
+    assert e.value.scope == "audit"
+
+
+def test_map_budget_exhausted_scope_audit(settings):
+    for usage in (Usage(calls=settings.map_call_budget, tokens=0),
+                  Usage(calls=1, tokens=settings.map_token_budget)):
+        store = MemUsage()
+        store.usage["a1:map"] = usage
+        with pytest.raises(BudgetExceeded) as e:
+            BudgetMeter(store, settings).check("a1:map")
+        assert e.value.scope == "audit"
+
+
+def test_map_usage_counts_toward_day(settings):
+    store = MemUsage(today=settings.daily_token_budget - 100)
+    BudgetMeter(store, settings).record("a1:map", 100)
+    with pytest.raises(BudgetExceeded) as e:
+        BudgetMeter(store, settings).check("a1:map")
+    assert e.value.scope == "day"

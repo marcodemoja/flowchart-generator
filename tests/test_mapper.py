@@ -307,3 +307,18 @@ def test_valid_later_duplicate_survives_bad_first_quote():
     m = build_map(state(), llm, None)
     assert [s.id for s in m.steps] == ["s1", "s2", "s3", "s4", "s5", "s6"]
     assert m.steps[0].quote == DRAFTS[0].quote
+
+
+def test_budget_key_is_used_for_every_call_but_not_the_map_id():
+    class Spy(FakeLLM):
+        keys: list = []
+
+        def ask(self, **kw):
+            self.keys.append(kw["audit_id"])
+            return super().ask(**kw)
+
+    llm = Spy(fake().replies)
+    llm.keys = []
+    m = build_map(state(), llm, None, budget_key="x:map")
+    assert llm.keys and set(llm.keys) == {"x:map"}
+    assert m.audit_id == state().audit_id

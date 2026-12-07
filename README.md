@@ -15,3 +15,10 @@ Optional: `DATABASE_URL` (empty = in-memory store, dev only), `ANTHROPIC_API_KEY
 (default `claude-sonnet-5-5`), `ALLOWED_ORIGINS` (JSON list), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
 `SMTP_PASSWORD`, `MAIL_FROM`, `AUDITS_PER_EMAIL`, `PARTNERS` (JSON dict), `MAX_QUESTIONS`,
 `AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`.
+
+## Operations notes
+
+- Private report links carry their token in the URL path (`/reports/<token>`), so it lands in access logs.
+  Run uvicorn with `--no-access-log` in production:
+
+      uvicorn --factory audit.api:create_app --no-access-log

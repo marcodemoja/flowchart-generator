@@ -25,7 +25,7 @@ from audit.access import AccessError, Session
 from audit.config import Settings, get_settings
 from audit.i18n import t
 from audit.interview import AuditState, absorb_answer, start
-from audit.llm import LLM, AnthropicLLM, BudgetExceeded, BudgetMeter, LLMOutputError
+from audit.llm import LLM, MAP_SUFFIX, AnthropicLLM, BudgetExceeded, BudgetMeter, LLMOutputError
 from audit.mailer import Mailer, SmtpMailer
 from audit.mapper import Insufficient, build_map
 from audit.report import report_html, report_pdf
@@ -36,7 +36,6 @@ log = logging.getLogger("audit.api")
 
 RETENTION = timedelta(days=90)
 UNBUILT_EXTRA = 3  # interviews a visitor may leave unbuilt on top of the quota
-INTERVIEW_BUDGET_SHARE = 0.7  # the interview closes here, leaving room for the map build
 REPORT_HEADERS = {
     "Cache-Control": "private, no-store",
     "X-Robots-Tag": "noindex",
@@ -177,6 +176,11 @@ def create_app(
     async def _invalid(request: Request, exc: RequestValidationError):
         return JSONResponse({"error": "invalid_request"}, status_code=422)
 
+    @app.exception_handler(Exception)
+    async def _internal(request: Request, exc: Exception):
+        log.error("unhandled error: %s", type(exc).__name__)  # the type only: no visitor text
+        return JSONResponse({"error": "internal"}, status_code=500)
+
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException):
         code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
@@ -244,7 +248,7 @@ def create_app(
         except BudgetExceeded as exc:
             raise ApiError(503, "daily_limit") if exc.scope == "day" else ApiError(502, "ai_unavailable")
         except AI_ERRORS:
-            log.warning("AI failure while starting an audit", exc_info=True)
+            log.warning("AI failure while starting an audit")
             raise ApiError(502, "ai_unavailable") from None
         # Created only once the first question exists: a failed start leaves nothing behind.
         store.create_audit(state, s.email, s.partner)
@@ -269,10 +273,6 @@ def create_app(
         state = row.state
         if row.status != "interview" or state.pending is None:
             raise ApiError(409, "no_question")
-        usage = store.get_usage(audit_id)
-        if (usage.calls >= INTERVIEW_BUDGET_SHARE * settings.audit_call_budget
-                or usage.tokens >= INTERVIEW_BUDGET_SHARE * settings.audit_token_budget):
-            return _close_interview(state, body.answer)
         try:
             question = absorb_answer(state, body.answer, llm, max_questions=settings.max_questions)
         except BudgetExceeded as exc:
@@ -280,7 +280,7 @@ def create_app(
                 raise ApiError(503, "daily_limit") from None
             return _close_interview(state, body.answer)  # absorb_answer left state unchanged
         except AI_ERRORS:
-            log.warning("AI failure on an answer, audit %s", audit_id, exc_info=True)
+            log.warning("AI failure on an answer, audit %s", audit_id)
             raise ApiError(502, "ai_unavailable") from None
         store.save_state(state)
         return {"question": question.model_dump(mode="json") if question else None}
@@ -294,38 +294,47 @@ def create_app(
         store.save_state(state)
         return Response(status_code=204)
 
+    def _stored_map(audit_id: str) -> dict | None:
+        current = store.load_audit(audit_id)
+        if current is not None and current.status == "done" and current.map is not None:
+            return current.map.model_dump(mode="json")
+        return None
+
     @app.post("/audits/{audit_id}/map")
     def make_map(audit_id: str, row: AuditRow = Depends(own_audit), s: Session = Depends(session)):
         if row.status == "done" and row.map is not None:
             return row.map.model_dump(mode="json")
         if access.audits_left(s.email, s.partner, store=store, settings=settings) == 0:
+            stored = _stored_map(audit_id)  # a finished audit stays readable
+            if stored is not None:
+                return stored
             raise ApiError(403, "quota")
         daily_ceiling()
         if not store.claim_map_build(audit_id):
-            current = store.load_audit(audit_id)
-            if current is not None and current.status == "done" and current.map is not None:
-                return current.map.model_dump(mode="json")
+            stored = _stored_map(audit_id)
+            if stored is not None:
+                return stored
             raise ApiError(409, "building")
+        saved = False
         try:
             current = store.load_audit(audit_id)  # the state as it was when the claim was taken
-            m = build_map(current.state, llm, _partner_name(current.partner, settings))
+            m = build_map(current.state, llm, _partner_name(current.partner, settings),
+                          budget_key=f"{audit_id}{MAP_SUFFIX}")
+            store.save_map(audit_id, m)
+            saved = True
         except Insufficient:
-            store.release_map_build(audit_id)
             raise ApiError(422, "insufficient") from None
         except BudgetExceeded as exc:
-            store.release_map_build(audit_id)
             if exc.scope == "day":
                 raise ApiError(503, "daily_limit") from None
-            log.warning("audit budget hit while building map %s", audit_id)
+            log.warning("map budget hit while building map %s", audit_id)
             raise ApiError(502, "ai_unavailable") from None
-        except AI_ERRORS:
-            store.release_map_build(audit_id)
-            log.warning("AI failure while building map %s", audit_id, exc_info=True)
+        except AI_ERRORS as exc:
+            log.warning("AI failure while building map %s: %s", audit_id, type(exc).__name__)
             raise ApiError(502, "ai_unavailable") from None
-        except BaseException:
-            store.release_map_build(audit_id)
-            raise
-        store.save_map(audit_id, m)
+        finally:
+            if not saved:
+                store.release_map_build(audit_id)
         return m.model_dump(mode="json")
 
     # --- report ---------------------------------------------------------------------------------

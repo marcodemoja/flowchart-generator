@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from audit.api import create_app
 from audit.interview import FactsUpdate
-from audit.llm import BudgetExceeded, FakeLLM, LLMOutputError
+from audit.llm import BudgetExceeded, BudgetMeter, FakeLLM, LLMOutputError
 from audit.mailer import FakeMailer
 from audit.mapper import JudgedStep, StepJudgements, StepsProposal, Verdict
 from audit.schemas import Judgement, Question, StepDraft
@@ -442,18 +442,103 @@ def test_audit_budget_hit_in_interview_closes_interview(client, llm, mailer, sto
     assert "systems" in r.json()["missing"]
 
 
-def test_interview_closes_at_70_percent_of_audit_budget(cfg, store, llm, mailer, clock):
-    cfg = cfg.model_copy(update={"audit_call_budget": 10})
-    client = TestClient(create_app(settings=cfg, store=store, llm=llm, mailer=mailer, clock=clock))
+class MeteredFake:
+    """FakeLLM behind the real BudgetMeter: every call is checked and costs 100 tokens."""
+
+    def __init__(self, fake, store, settings):
+        self.fake, self.meter = fake, BudgetMeter(store, settings)
+        self.keys = []
+
+    def ask(self, *, system, user, schema, audit_id):
+        self.meter.check(audit_id)
+        out = self.fake.ask(system=system, user=user, schema=schema, audit_id=audit_id)
+        self.meter.record(audit_id, 100)
+        self.keys.append(audit_id)
+        return out
+
+
+def metered_client(cfg, store, llm, mailer, clock, **update):
+    cfg = cfg.model_copy(update=update)
+    metered = MeteredFake(llm, store, cfg)
+    return TestClient(create_app(settings=cfg, store=store, llm=metered, mailer=mailer, clock=clock)), metered
+
+
+def test_interview_usage_over_audit_budget_still_builds_map(cfg, store, llm, mailer, clock):
+    client, metered = metered_client(cfg, store, llm, mailer, clock, audit_call_budget=2)
     token = login(client, mailer)
     audit_id = start_audit(client, llm, token)
-    for _ in range(7):
-        store.add_usage(audit_id, 100)
-    calls = len(llm.calls)
-    r = client.post(f"/audits/{audit_id}/answers", json={"answer": "email"}, headers=auth(token))
-    assert (r.status_code, r.json()) == (200, {"question": None})
-    assert len(llm.calls) == calls
-    assert store.load_audit(audit_id).state.pending is None
+    finish_interview(client, llm, token, audit_id)  # 2 calls used: the interview budget is spent
+    assert store.get_usage(audit_id).calls >= 2
+    queue_map(llm)
+    r = client.post(f"/audits/{audit_id}/map", headers=auth(token))
+    assert r.status_code == 200, r.text
+    assert set(metered.keys[2:]) == {f"{audit_id}:map"}
+    assert store.get_usage(f"{audit_id}:map").calls == 3
+
+
+def test_map_budget_exhausted_is_502_and_releases_claim(cfg, store, llm, mailer, clock):
+    client, _ = metered_client(cfg, store, llm, mailer, clock, map_call_budget=1)
+    token = login(client, mailer)
+    audit_id = start_audit(client, llm, token)
+    finish_interview(client, llm, token, audit_id)
+    queue_map(llm)
+    r = client.post(f"/audits/{audit_id}/map", headers=auth(token))
+    assert (r.status_code, r.json()) == (502, {"error": "ai_unavailable"})
+    assert store.load_audit(audit_id).status == "interview"
+    assert store.audits_used("ana@acme.it") == 0
+
+
+def test_save_map_failure_releases_claim(cfg, store, llm, mailer, clock, monkeypatch):
+    client = TestClient(create_app(settings=cfg, store=store, llm=llm, mailer=mailer, clock=clock),
+                        raise_server_exceptions=False)
+    token = login(client, mailer)
+    audit_id = start_audit(client, llm, token)
+    finish_interview(client, llm, token, audit_id)
+    queue_map(llm)
+
+    def boom(*a, **k):
+        raise RuntimeError("secret visitor text")
+
+    monkeypatch.setattr(store, "save_map", boom)
+    r = client.post(f"/audits/{audit_id}/map", headers=auth(token))
+    assert (r.status_code, r.json()) == (500, {"error": "internal"})
+    assert "secret" not in r.text
+    assert store.load_audit(audit_id).status == "interview"
+
+
+def test_unhandled_error_logs_only_type(cfg, store, llm, mailer, clock, monkeypatch, caplog):
+    client = TestClient(create_app(settings=cfg, store=store, llm=llm, mailer=mailer, clock=clock),
+                        raise_server_exceptions=False)
+    token = login(client, mailer)
+    monkeypatch.setattr(store, "load_audit", lambda *_: (_ for _ in ()).throw(KeyError("visitor text")))
+    r = client.get("/audits/x", headers=auth(token))
+    assert (r.status_code, r.json()) == (500, {"error": "internal"})
+    assert "KeyError" in caplog.text and "visitor text" not in caplog.text
+
+
+def test_done_audit_map_readable_when_quota_used(client, llm, mailer, store):
+    token = login(client, mailer)
+    first = built_audit(client, llm, token)
+    built_audit(client, llm, token)  # quota (2) now used
+    r = client.post(f"/audits/{first}/map", headers=auth(token))
+    assert r.status_code == 200 and r.json()["audit_id"] == first
+
+
+def test_lost_claim_returns_stored_map_when_done(client, llm, mailer, store, monkeypatch):
+    token = login(client, mailer)
+    audit_id = built_audit(client, llm, token)
+    stale = store.load_audit(audit_id)
+    stale.status, stale.map = "interview", None  # the route's first read saw an unfinished audit
+    real = store.load_audit
+    calls = []
+
+    def load(aid):
+        calls.append(aid)
+        return stale if len(calls) == 1 else real(aid)
+
+    monkeypatch.setattr(store, "load_audit", load)
+    r = client.post(f"/audits/{audit_id}/map", headers=auth(token))
+    assert r.status_code == 200 and r.json()["audit_id"] == audit_id
 
 
 def test_daily_budget_returns_503_daily_limit(client, llm, mailer, store, cfg):

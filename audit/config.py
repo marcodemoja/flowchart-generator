@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     max_questions: int = 10
     audit_call_budget: int = 30
     audit_token_budget: int = 120_000
+    map_call_budget: int = 16  # separate from the interview so it can never make a map unbuildable
+    map_token_budget: int = 80_000
     daily_token_budget: int = 3_000_000
     admin_token: str
     jobs_token: str

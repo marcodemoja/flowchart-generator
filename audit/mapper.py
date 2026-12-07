@@ -110,34 +110,34 @@ def _draft_json(d: StepDraft) -> dict:
     return {"id": d.id, "title": d.title, "quote": d.quote, "weight": d.weight}
 
 
-def _judge(state: AuditState, drafts: list[StepDraft], llm: LLM) -> dict[str, JudgedStep]:
+def _judge(state: AuditState, drafts: list[StepDraft], llm: LLM, key: str) -> dict[str, JudgedStep]:
     ids = {d.id for d in drafts}
     out = llm.ask(system=render(JUDGE_STEPS_SYSTEM, state.lang),
                   user=_dumps({**_material(state), "steps": [_draft_json(d) for d in drafts]}),
-                  schema=StepJudgements, audit_id=state.audit_id)
+                  schema=StepJudgements, audit_id=key)
     return {j.id: j for j in out.items if j.id in ids}
 
 
 def _rejudge(state: AuditState, drafts: list[StepDraft], judged: dict[str, JudgedStep],
-             finding: str, rewrite_finding: bool, llm: LLM) -> StepJudgements:
+             finding: str, rewrite_finding: bool, llm: LLM, key: str) -> StepJudgements:
     previous = [judged[d.id].model_dump(mode="json") for d in drafts if d.id in judged]
     system = render(JUDGE_STEPS_SYSTEM, state.lang) + render(REJUDGE_ADDENDUM, state.lang)
     if rewrite_finding:
         system += render(REWRITE_FINDING_ADDENDUM, state.lang)
     user = _dumps({**_material(state), "steps": [_draft_json(d) for d in drafts],
                    "previous": previous, "main_finding": finding})
-    return llm.ask(system=system, user=user, schema=StepJudgements, audit_id=state.audit_id)
+    return llm.ask(system=system, user=user, schema=StepJudgements, audit_id=key)
 
 
 def _verify(state: AuditState, drafts: list[StepDraft], judged: dict[str, JudgedStep],
-            finding: str, llm: LLM) -> Verdict:
+            finding: str, llm: LLM, key: str) -> Verdict:
     steps = [{**_draft_json(d), "applies_to_share": d.applies_to_share,
               "judgement": judged[d.id].judgement.model_dump(mode="json"),
               "reason": judged[d.id].reason}
              for d in drafts if d.id in judged]
     return llm.ask(system=render(VERIFY_SYSTEM, state.lang),
                    user=_dumps({**_material(state), "main_finding": finding, "steps": steps}),
-                   schema=Verdict, audit_id=state.audit_id)
+                   schema=Verdict, audit_id=key)
 
 
 # --- assembly ----------------------------------------------------------------------------------
@@ -156,27 +156,29 @@ def _missing(state: AuditState) -> list[FactKey]:
     return [k for k in FACT_ORDER if getattr(state.facts, k) in (None, UNKNOWN)]
 
 
-def build_map(state: AuditState, llm: LLM, partner_name: str | None) -> ProcessMap:
-    """Build the process map. Raises Insufficient when the material cannot support a map;
+def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
+              budget_key: str | None = None) -> ProcessMap:
+    """Build the process map. LLM usage is metered under `budget_key` (default: the audit id). Raises Insufficient when the material cannot support a map;
     LLMOutputError and BudgetExceeded propagate. `state` is not changed."""
+    key = budget_key or state.audit_id
     if not enough_for_map(state.facts):
         raise Insufficient("trigger, inputs and decisions are needed")
 
     proposal = llm.ask(system=render(STEPS_SYSTEM, state.lang), user=_dumps(_material(state)),
-                       schema=StepsProposal, audit_id=state.audit_id)
+                       schema=StepsProposal, audit_id=key)
     drafts = _valid_drafts(proposal.steps, state)
     finding = proposal.main_finding.strip()
 
-    judged = _judge(state, drafts, llm)
+    judged = _judge(state, drafts, llm, key)
     known = {d.id for d in drafts if d.id in judged}  # steps without a judgement are to_verify
 
-    first = _verify(state, drafts, judged, finding, llm)
+    first = _verify(state, drafts, judged, finding, llm, key)
     flagged = [d for d in drafts if d.id in known and d.id in set(first.unsupported_step_ids)]
     finding_ok = first.finding_supported and bool(finding)
 
     if flagged or not finding_ok:
         first_ok = finding_ok
-        redo = _rejudge(state, flagged, judged, finding, not finding_ok, llm)
+        redo = _rejudge(state, flagged, judged, finding, not finding_ok, llm, key)
         flagged_ids = {d.id for d in flagged}
         for j in redo.items:
             if j.id in flagged_ids:
@@ -187,7 +189,7 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None) -> ProcessM
         rewritten = not first_ok and bool(redo.main_finding.strip())
         if rewritten:
             finding = redo.main_finding.strip()
-        second = _verify(state, drafts, judged, finding, llm)
+        second = _verify(state, drafts, judged, finding, llm, key)
         twice = flagged_ids & set(second.unsupported_step_ids)
         for step_id in twice:
             judged.pop(step_id, None)

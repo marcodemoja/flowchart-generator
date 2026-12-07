@@ -15,6 +15,8 @@ T = TypeVar("T", bound=BaseModel)
 MAX_TOKENS = 6000
 EFFORT = "low"
 
+MAP_SUFFIX = ":map"  # usage key suffix for map building: `<audit_id>:map`
+
 _WRAPPER_TAG = re.compile(r"<\s*(/?)\s*visitor_text", re.IGNORECASE)
 
 
@@ -52,10 +54,11 @@ class BudgetMeter:
         if self.store.tokens_today() >= self.settings.daily_token_budget:
             raise BudgetExceeded("day")
         usage = self.store.get_usage(audit_id)
-        if (
-            usage.calls >= self.settings.audit_call_budget
-            or usage.tokens >= self.settings.audit_token_budget
-        ):
+        if audit_id.endswith(MAP_SUFFIX):  # map building has its own budget
+            calls, tokens = self.settings.map_call_budget, self.settings.map_token_budget
+        else:
+            calls, tokens = self.settings.audit_call_budget, self.settings.audit_token_budget
+        if usage.calls >= calls or usage.tokens >= tokens:
             raise BudgetExceeded("audit")
 
     def record(self, audit_id: str, tokens: int) -> None:
