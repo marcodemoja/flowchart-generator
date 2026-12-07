@@ -711,10 +711,27 @@ def test_second_report_request_reuses_token(client, llm, mailer, store):
     body = {"name": "Ana", "company": "Acme", "consent": True}
     client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token))
     first = store.report_request_for_audit(audit_id).token
+    before = len(mailer.sent)
     r = client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token))
     assert r.status_code == 202
-    assert f"/reports/{first}" in mailer.sent[-2]["text"]
+    (resent,) = mailer.sent[before:]  # the visitor only: the owner is notified once
+    assert resent["to"] == "ana@acme.it"
+    assert f"/reports/{first}" in resent["text"]
     assert store.report_request_by_token(first) is not None
+
+
+def test_report_sends_capped_at_three(client, llm, mailer, store, cfg):
+    token = login(client, mailer)
+    audit_id = built_audit(client, llm, token)
+    body = {"name": "Ana", "company": "Acme", "consent": True}
+    before = len(mailer.sent)
+    for _ in range(3):
+        assert client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token)).status_code == 202
+    r = client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token))
+    assert (r.status_code, r.json()) == (429, {"error": "too_many_reports"})
+    sent = mailer.sent[before:]
+    assert [m["to"] for m in sent].count(cfg.notify_email) == 1
+    assert [m["to"] for m in sent].count("ana@acme.it") == 3
 
 
 def test_report_mail_failure_returns_502_and_keeps_request(client, llm, mailer, store):
@@ -760,6 +777,21 @@ def test_cleanup_requires_token_and_deletes_only_old_unrequested(client, llm, ma
     assert store.load_audit(old) is None
     assert store.load_audit(reported) is not None
     assert store.load_audit(recent) is not None
+
+
+def test_cleanup_deletes_reported_audits_after_twelve_months(client, llm, mailer, store, clock):
+    token = login(client, mailer)
+    reported = built_audit(client, llm, token)
+    client.post(f"/audits/{reported}/report", json={"name": "Ana", "company": "Acme", "consent": True},
+                headers=auth(token))
+    tok = store.report_request_for_audit(reported).token
+    clock.now = NOW + timedelta(days=364)
+    assert client.post("/jobs/cleanup", headers={"X-Jobs-Token": "jobs-test"}).json() == {"deleted": 0}
+    clock.now = NOW + timedelta(days=366)
+    assert client.post("/jobs/cleanup", headers={"X-Jobs-Token": "jobs-test"}).json() == {"deleted": 1}
+    assert store.load_audit(reported) is None
+    assert client.get(f"/reports/{tok}").status_code == 404
+    assert not store.contact_exists("ana@acme.it")
 
 
 # --- edge ---------------------------------------------------------------------------------------

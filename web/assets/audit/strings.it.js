@@ -102,6 +102,7 @@ window.AUDIT_STRINGS = {
   err_disposable: "Usa la tua email di lavoro: gli indirizzi temporanei non sono accettati.",
   err_too_many_codes: "Hai chiesto troppi codici per oggi. Riprova domani.",
   err_too_many_audits: "Da questa connessione sono partite troppe analisi oggi. Riprova domani.",
+  err_too_many_reports: "Il rapporto ti è già stato mandato più volte. Cercalo nella tua email, anche nella posta indesiderata.",
   err_mail_failed: "Non siamo riusciti a mandare l'email. Riprova tra poco.",
   err_wrong_code: "Il codice non è corretto. Controllalo e riprova.",
   err_expired: "Il codice è scaduto. Chiedine uno nuovo.",

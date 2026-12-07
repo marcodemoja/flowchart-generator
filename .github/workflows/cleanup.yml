@@ -1,0 +1,27 @@
+# Daily retention cleanup of the audit service: deletes audits without a report request after 90 days,
+# audits with one after 12 months, and old codes and orphan contacts (POST /jobs/cleanup).
+# Needs two repository secrets: AUDIT_API_URL (the service URL, no trailing slash) and JOBS_TOKEN.
+name: audit cleanup
+
+on:
+  schedule:
+    - cron: "17 3 * * *"  # every day at 03:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the cleanup job
+        env:
+          AUDIT_API_URL: ${{ secrets.AUDIT_API_URL }}
+          JOBS_TOKEN: ${{ secrets.JOBS_TOKEN }}
+        run: |
+          if [ -z "$AUDIT_API_URL" ] || [ -z "$JOBS_TOKEN" ]; then
+            echo "::notice::AUDIT_API_URL or JOBS_TOKEN is not set: cleanup skipped."
+            exit 0
+          fi
+          curl -fsS -X POST "$AUDIT_API_URL/jobs/cleanup" -H "X-Jobs-Token: $JOBS_TOKEN"

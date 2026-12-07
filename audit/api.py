@@ -34,7 +34,9 @@ from audit.store import AuditRow, Clock, MemoryStore, PgStore, Store
 
 log = logging.getLogger("audit.api")
 
-RETENTION = timedelta(days=90)
+RETENTION = timedelta(days=90)  # audits without a report request
+RETENTION_REPORTED = timedelta(days=365)  # audits with one (the page promises 12 months)
+MAX_REPORT_SENDS = 3  # report mails per audit, the first one included
 UNBUILT_EXTRA = 1  # interviews a visitor may leave unbuilt on top of the quota
 AUDITS_PER_IP_PER_DAY = 6  # POST /audits from one network address per UTC day
 REPORT_HEADERS = {
@@ -353,12 +355,15 @@ def create_app(
         if row.status != "done" or row.map is None:
             raise ApiError(409, "no_map")
         req = store.report_request_for_audit(audit_id)
-        if req is None:
+        first = req is None
+        if first:
             token = secrets.token_urlsafe(24)
             store.save_report_request(audit_id, body.name, body.company, token)
             name, company = body.name, body.company
         else:  # a repeated request mails the same private link again
             token, name, company = req.token, req.name, req.company
+        if store.bump_report_sends(audit_id) > MAX_REPORT_SENDS:
+            raise ApiError(429, "too_many_reports")
         m = row.map
         html = _render(m, row, name, company)
         pdf = report_pdf(html)
@@ -373,6 +378,8 @@ def create_app(
         except Exception as exc:
             log.error("report mail failed, audit %s: %s", audit_id, type(exc).__name__)
             raise ApiError(502, "mail_failed") from None
+        if not first:  # the owner hears about a report request once
+            return Response(status_code=202)
         try:
             mailer.send(
                 to=settings.notify_email, subject=t("it", "notify_subject", company=company),
@@ -416,6 +423,8 @@ def create_app(
     def cleanup(request: Request):
         if not _token_ok(request.headers.get("x-jobs-token"), settings.jobs_token):
             raise ApiError(401, "unauthorized")
-        return {"deleted": store.delete_stale(clock() - RETENTION)}
+        now = clock()
+        return {"deleted": store.delete_stale(now - RETENTION,
+                                              reported_older_than=now - RETENTION_REPORTED)}
 
     return app

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS report_requests (
     token       TEXT NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE report_requests ADD COLUMN IF NOT EXISTS sends INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX IF NOT EXISTS report_requests_token ON report_requests (token);
 CREATE INDEX IF NOT EXISTS report_requests_audit ON report_requests (audit_id);
 

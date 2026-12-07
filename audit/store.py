@@ -100,11 +100,13 @@ class Store(Protocol):
     def audit_by_report_token(self, token: str) -> AuditRow | None: ...
     def report_request_by_token(self, token: str) -> ReportRequest | None: ...
     def report_request_for_audit(self, audit_id: str) -> ReportRequest | None: ...  # the first one
+    def bump_report_sends(self, audit_id: str) -> int: ...  # +1 on the first request; 0 if none
     def add_usage(self, audit_id: str, tokens: int) -> None: ...
     def get_usage(self, audit_id: str) -> Usage: ...
     def tokens_today(self) -> int: ...
     def list_audits(self, limit: int = 200) -> list[AuditSummary]: ...
-    def delete_stale(self, older_than: datetime) -> int: ...
+    def delete_stale(self, older_than: datetime, *,
+                     reported_older_than: datetime | None = None) -> int: ...
 
 
 class MemoryStore:
@@ -272,7 +274,8 @@ class MemoryStore:
             if any(r["token"] == token for r in self._reports):
                 raise ValueError("duplicate report token")
             self._reports.append(
-                {"audit_id": audit_id, "name": name, "company": company, "token": token}
+                {"audit_id": audit_id, "name": name, "company": company, "token": token,
+                 "sends": 0, "created_at": self.clock()}
             )
 
     def audit_by_report_token(self, token):
@@ -294,6 +297,14 @@ class MemoryStore:
     def report_request_for_audit(self, audit_id):
         with self._lock:
             return next((self._request(r) for r in self._reports if r["audit_id"] == audit_id), None)
+
+    def bump_report_sends(self, audit_id):
+        with self._lock:
+            r = next((r for r in self._reports if r["audit_id"] == audit_id), None)
+            if r is None:
+                return 0
+            r["sends"] += 1
+            return r["sends"]
 
     # usage
     def add_usage(self, audit_id, tokens):
@@ -326,15 +337,18 @@ class MemoryStore:
                 for i, a in items[:limit]
             ]
 
-    def delete_stale(self, older_than):
+    def delete_stale(self, older_than, *, reported_older_than=None):
         with self._lock:
             with_report = {r["audit_id"] for r in self._reports}
             stale = [
                 i for i, a in self._audits.items()
-                if a["created_at"] < older_than and i not in with_report
+                if (a["created_at"] < older_than and i not in with_report)
+                or (reported_older_than is not None and i in with_report
+                    and a["created_at"] < reported_older_than)
             ]
             for i in stale:
                 del self._audits[i]
+            self._reports = [r for r in self._reports if r["audit_id"] in self._audits]
             code_cutoff = self.clock() - CODE_RETENTION
             self._codes = [c for c in self._codes if c["created_at"] >= code_cutoff]
             with_audit = {a["email"] for a in self._audits.values()}
@@ -536,6 +550,15 @@ class PgStore:
         )
         return ReportRequest(*r) if r else None
 
+    def bump_report_sends(self, audit_id):
+        row = self._one(
+            "UPDATE report_requests SET sends = sends + 1 WHERE id = ("
+            " SELECT id FROM report_requests WHERE audit_id = %s ORDER BY created_at, id LIMIT 1)"
+            " RETURNING sends",
+            (audit_id,),
+        )
+        return row[0] if row else 0
+
     def report_request_for_audit(self, audit_id):
         r = self._one(
             "SELECT audit_id, name, company, token FROM report_requests WHERE audit_id = %s"
@@ -575,13 +598,23 @@ class PgStore:
         )
         return [AuditSummary(*r) for r in rows]
 
-    def delete_stale(self, older_than):
+    def delete_stale(self, older_than, *, reported_older_than=None):
         with self.pool.connection() as conn:
             n = conn.execute(
                 "DELETE FROM audits a WHERE a.created_at < %s"
                 " AND NOT EXISTS (SELECT 1 FROM report_requests r WHERE r.audit_id = a.id)",
                 (older_than,),
             ).rowcount
+            if reported_older_than is not None:
+                n += conn.execute(
+                    "DELETE FROM audits a WHERE a.created_at < %s"
+                    " AND EXISTS (SELECT 1 FROM report_requests r WHERE r.audit_id = a.id)",
+                    (reported_older_than,),
+                ).rowcount
+            conn.execute(
+                "DELETE FROM report_requests r"
+                " WHERE NOT EXISTS (SELECT 1 FROM audits a WHERE a.id = r.audit_id)"
+            )
             conn.execute("DELETE FROM codes WHERE created_at < %s", (self.clock() - CODE_RETENTION,))
             conn.execute(
                 "DELETE FROM contacts c WHERE c.created_at < %s"

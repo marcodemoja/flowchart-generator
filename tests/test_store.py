@@ -339,3 +339,30 @@ def test_audits_started_today_by_ip(store, clock):
     assert store.audits_started_today_by_ip("9.9.9.9") == 0
     later(clock, days=1)
     assert store.audits_started_today_by_ip("1.1.1.1") == 0
+
+
+def test_report_sends_counted_on_first_request_row(store):
+    store.create_audit(make_state(), "a@b.it", None)
+    assert store.bump_report_sends("a1") == 0  # no request yet: nothing counted
+    store.save_report_request("a1", "Ana", "Acme", "tok")
+    assert store.bump_report_sends("a1") == 1
+    assert store.bump_report_sends("a1") == 2
+    assert store.bump_report_sends("other") == 0
+
+
+def test_delete_stale_removes_reported_audits_after_a_year(store, clock):
+    store.create_audit(make_state("old-report"), "old@b.it", None)
+    store.save_report_request("old-report", "Ana", "Acme", "tok-old")
+    store.upsert_contact("old@b.it", None)
+    later(clock, days=200)
+    store.create_audit(make_state("mid-report"), "mid@b.it", None)
+    store.save_report_request("mid-report", "Bea", "Beta", "tok-mid")
+    later(clock, days=170)  # old-report is 370 days old, mid-report 170
+    n = store.delete_stale(clock.now - timedelta(days=90), reported_older_than=clock.now - timedelta(days=365))
+    assert n == 1
+    assert store.load_audit("old-report") is None
+    assert store.report_request_by_token("tok-old") is None
+    assert store.audit_by_report_token("tok-old") is None
+    assert store.load_audit("mid-report") is not None
+    assert store.report_request_by_token("tok-mid") is not None
+    assert not store.contact_exists("old@b.it")

@@ -643,3 +643,23 @@ test('too many audits from one network shows its own screen and keeps the draft'
   assert.match(await page.getByLabel('Descrivi il processo').inputValue(), /^Riceviamo richieste di preventivo/);
   await context.close();
 });
+
+test('too many report requests show a short message in the report form', async () => {
+  const context = await browser.newContext(PHONE);
+  await seedSession(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page, { routes: { 'POST /audits/a1/report': () => [429, { error: 'too_many_reports' }] } });
+  api.status = 'done'; api.map = api.mapData;
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  const f = page.locator('[data-form="report"]');
+  await page.locator('[data-screen="map"] ol.audit-steps > li').first().waitFor();
+  await f.getByLabel('Nome').fill('Ana');
+  await f.getByLabel('Azienda').fill('Acme Srl');
+  await f.getByLabel(/Acconsento/).check();
+  await f.getByRole('button', { name: 'Mandami il rapporto' }).click();
+  const error = f.locator('[data-error]');
+  await error.getByText('Il rapporto ti è già stato mandato più volte', { exact: false }).waitFor();
+  assert.equal(await page.locator('[data-screen="map"]').isVisible(), true);
+  await context.close();
+});

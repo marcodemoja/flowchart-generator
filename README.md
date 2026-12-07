@@ -54,9 +54,11 @@ build it once with `docker build -t audit .` before the first deploy).
    includes the site origin), the `SMTP_*` variables and `MAIL_FROM`. Optional: `AUDIT_MODEL`, `PARTNERS`,
    `AUDITS_PER_EMAIL`, `MAX_QUESTIONS` and the budgets (`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`,
    `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`).
-4. Schedule the daily cleanup: `POST /jobs/cleanup` with the header `X-Jobs-Token: <JOBS_TOKEN>`. A GitHub
-   Actions workflow with a `schedule` cron that calls it with `curl` works (keep the token in a repository secret,
-   as the CRM's wake-up workflow does).
+4. Turn on the daily cleanup. `.github/workflows/cleanup.yml` calls `POST /jobs/cleanup` every day (and on demand
+   from the Actions tab). In the GitHub repository settings add two repository secrets: `AUDIT_API_URL` (the
+   service URL, no trailing slash) and `JOBS_TOKEN` (the same value as on Render). Until both are set the workflow
+   skips with a notice. The cleanup deletes audits without a report request after 90 days and audits with one
+   (and their report links) after 12 months, as the page promises.
 5. Check `GET /health` returns `{"ok":true}`.
 6. Check the client address once on the live service. The per-network limits (codes and audits) use the
    **rightmost** `X-Forwarded-For` entry, because Render's proxy appends the real client address there and
@@ -78,7 +80,8 @@ branch in the site repository and is done only when Marco asks.
 
 - Italian and English copy review (Marco).
 - Privacy notice and consent wording, to be checked by a qualified person. Retention of 12 months with a report
-  and 90 days without is a proposal, not a decision.
+  and 90 days without is a proposal, not a decision (the cleanup job implements it; change
+  `RETENTION`/`RETENTION_REPORTED` in `audit/api.py` together with the page copy).
 - The English page name (`where-ai-helps` is provisional).
 - A real process for the third paper-test map.
 - SMTP sender: which address and domain send the report mail.
