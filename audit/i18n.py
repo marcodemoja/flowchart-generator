@@ -96,6 +96,26 @@ STRINGS: dict[str, dict[str, str]] = {
         "fact_heaviest_part": "la parte più pesante",
         "fact_errors": "gli errori",
         "fact_delay_cost": "il costo dei ritardi",
+        "report_mail_subject": "Il tuo rapporto «Dove serve l'AI?»",
+        "report_mail_body": (
+            "Ciao {name},\n\n"
+            "in allegato trovi il rapporto «Dove serve l'AI?» per {company}, in PDF.\n\n"
+            "Puoi rileggerlo anche online, a questo link privato:\n{link}\n\n"
+            "Il link è personale: condividilo solo con chi vuoi che lo legga.\n\n"
+            "Per parlarne, scrivici a {email}.\n\n"
+            "DM Solutions"
+        ),
+        "notify_subject": "Richiesta di rapporto: {company}",
+        "notify_body": (
+            "Nuova richiesta di rapporto «Dove serve l'AI?».\n\n"
+            "Email: {email}\n"
+            "Nome: {name}\n"
+            "Azienda: {company}\n"
+            "Partner: {partner}\n"
+            "Rapporto: {link}\n\n"
+            "Punto principale:\n{finding}\n"
+        ),
+        "no_partner": "nessuno",
         "fact_systems": "i sistemi usati",
     },
     "en": {
@@ -195,6 +215,26 @@ STRINGS: dict[str, dict[str, str]] = {
         "fact_heaviest_part": "the heaviest part",
         "fact_errors": "errors",
         "fact_delay_cost": "the cost of delays",
+        "report_mail_subject": "Your \"Where does AI help?\" report",
+        "report_mail_body": (
+            "Hello {name},\n\n"
+            "attached you will find the \"Where does AI help?\" report for {company}, as a PDF.\n\n"
+            "You can also read it online, at this private link:\n{link}\n\n"
+            "The link is personal: share it only with people you want to read it.\n\n"
+            "To talk it through, write to us at {email}.\n\n"
+            "DM Solutions"
+        ),
+        "notify_subject": "Report request: {company}",
+        "notify_body": (
+            "New \"Where does AI help?\" report request.\n\n"
+            "Email: {email}\n"
+            "Name: {name}\n"
+            "Company: {company}\n"
+            "Partner: {partner}\n"
+            "Report: {link}\n\n"
+            "Main point:\n{finding}\n"
+        ),
+        "no_partner": "none",
         "fact_systems": "the systems used",
     },
 }

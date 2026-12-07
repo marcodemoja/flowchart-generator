@@ -187,6 +187,19 @@ def test_report_request_and_token_lookup(store):
     assert store.audit_by_report_token("tok") is not None  # still usable after the error
 
 
+def test_report_request_lookup_by_token_and_audit(store, clock):
+    store.create_audit(make_state(), "a@b.it", None)
+    assert store.report_request_for_audit("a1") is None
+    assert store.report_request_by_token("tok") is None
+    store.save_report_request("a1", "Ana", "Acme", "tok")
+    later(clock, minutes=1)
+    store.save_report_request("a1", "Bea", "Beta", "tok2")
+    r = store.report_request_by_token("tok")
+    assert (r.audit_id, r.name, r.company, r.token) == ("a1", "Ana", "Acme", "tok")
+    assert store.report_request_for_audit("a1").token == "tok"  # the first one is reused
+    assert store.report_request_for_audit("other") is None
+
+
 def test_delete_stale_keeps_audits_with_report(store, clock):
     store.create_audit(make_state("old"), "a@b.it", None)
     store.create_audit(make_state("old-report"), "a@b.it", None)

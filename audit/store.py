@@ -57,6 +57,14 @@ class AuditRow:
 
 
 @dataclass
+class ReportRequest:
+    audit_id: str
+    name: str
+    company: str
+    token: str
+
+
+@dataclass
 class AuditSummary:
     audit_id: str
     email: str
@@ -88,6 +96,8 @@ class Store(Protocol):
     def release_map_build(self, audit_id: str) -> None: ...
     def save_report_request(self, audit_id: str, name: str, company: str, token: str) -> None: ...
     def audit_by_report_token(self, token: str) -> AuditRow | None: ...
+    def report_request_by_token(self, token: str) -> ReportRequest | None: ...
+    def report_request_for_audit(self, audit_id: str) -> ReportRequest | None: ...  # the first one
     def add_usage(self, audit_id: str, tokens: int) -> None: ...
     def get_usage(self, audit_id: str) -> Usage: ...
     def tokens_today(self) -> int: ...
@@ -264,6 +274,18 @@ class MemoryStore:
                     a = self._audits.get(r["audit_id"])
                     return self._row(a) if a else None
             return None
+
+    @staticmethod
+    def _request(r: dict) -> ReportRequest:
+        return ReportRequest(r["audit_id"], r["name"], r["company"], r["token"])
+
+    def report_request_by_token(self, token):
+        with self._lock:
+            return next((self._request(r) for r in self._reports if r["token"] == token), None)
+
+    def report_request_for_audit(self, audit_id):
+        with self._lock:
+            return next((self._request(r) for r in self._reports if r["audit_id"] == audit_id), None)
 
     # usage
     def add_usage(self, audit_id, tokens):
@@ -492,6 +514,20 @@ class PgStore:
             (token,),
         )
         return self._audit_row(r) if r else None
+
+    def report_request_by_token(self, token):
+        r = self._one(
+            "SELECT audit_id, name, company, token FROM report_requests WHERE token = %s", (token,)
+        )
+        return ReportRequest(*r) if r else None
+
+    def report_request_for_audit(self, audit_id):
+        r = self._one(
+            "SELECT audit_id, name, company, token FROM report_requests WHERE audit_id = %s"
+            " ORDER BY created_at, id LIMIT 1",
+            (audit_id,),
+        )
+        return ReportRequest(*r) if r else None
 
     # usage
     def add_usage(self, audit_id, tokens):
