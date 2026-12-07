@@ -14,7 +14,9 @@ from audit.schemas import Facts, ProcessMap, Step
 BG = "#0C1626"
 COLOURS = {"rules": "#8CC8FF", "ai": "#FFC65C", "person": "#FF9FBF"}
 VERIFY_COLOUR = "#B8C4D4"
-PER_ROW, CELL_W, CELL_H, PAD, R = 6, 170, 150, 20, 26
+# 4 per row at 240 units: 1000-unit-wide map prints on A4 text width (178 mm), so 20 units = 10 pt.
+PER_ROW, CELL_W, CELL_H, PAD, R = 4, 240, 185, 20, 26
+LABEL_FONT, NUM_FONT, LABEL_WRAP, LABEL_LINE_H = 20, 22, 22, 24
 
 _env = Environment(
     loader=FileSystemLoader(Path(__file__).parent / "templates"),
@@ -37,7 +39,7 @@ def _shape(step: Step, cx: int, cy: int) -> str:
 
 
 def map_svg(m: ProcessMap) -> str:
-    """Steps left to right, wrapping at 6 per row. All visitor text is XML-escaped."""
+    """Steps left to right, wrapping at 4 per row. All visitor text is XML-escaped."""
     n = len(m.steps)
     rows = max(1, -(-n // PER_ROW))
     cols = min(PER_ROW, max(n, 1))
@@ -45,7 +47,7 @@ def map_svg(m: ProcessMap) -> str:
     title = t(m.lang, "h_map")
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
            f'role="img" aria-labelledby="map-title">',
-           f'<title>{escape(title)}</title>',
+           f'<title id="map-title">{escape(title)}</title>',
            f'<rect x="0" y="0" width="{w}" height="{h}" fill="{BG}"/>']
     for i, s in enumerate(m.steps):
         row, col = divmod(i, PER_ROW)
@@ -54,11 +56,11 @@ def map_svg(m: ProcessMap) -> str:
             out.append(f'<line x1="{cx + R + 8}" y1="{cy}" x2="{cx + CELL_W - R - 8}" y2="{cy}" '
                        f'stroke="#3A4B63" stroke-width="2"/>')
         out.append(f'<g data-row="{row}" data-step={quoteattr(s.id)}>{_shape(s, cx, cy)}')
-        out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle" font-size="14" fill="#FFFFFF"'
+        out.append(f'<text x="{cx}" y="{cy + 8}" text-anchor="middle" font-size="{NUM_FONT}" fill="#FFFFFF"'
                    f' font-family="Helvetica, Arial, sans-serif">{i + 1}</text>')
-        lines = textwrap.wrap(s.title, 20, break_long_words=True)[:3] or [""]
+        lines = textwrap.wrap(s.title, LABEL_WRAP, break_long_words=True, max_lines=3, placeholder="…") or [""]
         for k, line in enumerate(lines):
-            out.append(f'<text x="{cx}" y="{cy + R + 24 + 15 * k}" text-anchor="middle" font-size="12" '
+            out.append(f'<text x="{cx}" y="{cy + R + 28 + LABEL_LINE_H * k}" text-anchor="middle" font-size="{LABEL_FONT}" '
                        f'fill="#E6EDF7" font-family="Helvetica, Arial, sans-serif">{escape(line)}</text>')
         out.append("</g>")
     out.append("</svg>")
@@ -74,10 +76,10 @@ def _check_label(lang, s: Step) -> str:
         return ""
     parts = []
     if s.role.also != "none":
-        parts.append(t(lang, s.role.also))
+        parts.append(t(lang, f"help_{s.role.also}" if s.role.main == "person" else s.role.also))
     if s.role.check.startswith("person"):
         parts.append(t(lang, s.role.check))
-    return "; ".join(parts)
+    return " · ".join(parts)
 
 
 def _fact_labels(lang, keys) -> str:
@@ -114,8 +116,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
     lang = m.lang
     by_id = {s.id: s for s in m.steps}
     if m.partner:
-        partner = (settings.partners.get(m.partner) or {}).get("name", m.partner)
-        notice = t(lang, "estimate_notice_partner", partner=partner)
+        notice = t(lang, "estimate_notice_partner", partner=m.partner)
     else:
         notice = t(lang, "estimate_notice")
     figures = None
@@ -140,7 +141,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
     ctx = dict(
         lang=lang, t=lambda k, **kw: t(lang, k, **kw), notice=notice, name=name, company=company,
         finding=m.main_finding or t(lang, "finding_fallback"), svg=Markup(map_svg(m)), rows=rows,
-        figures=figures, size=t(lang, m.build.size),
+        figures=figures, size=t(lang, f"size_{m.build.size}"),
         buy=[by_id[i].title for i in m.build.buy_step_ids if i in by_id],
         build=[by_id[i].title for i in m.build.build_step_ids if i in by_id],
         missing=_fact_labels(lang, m.missing) if m.missing else "", data=data, risks=_risks(m),

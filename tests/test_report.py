@@ -60,8 +60,8 @@ def test_estimate_notice_at_top_and_bottom(settings):
 
 
 def test_partner_notice_names_partner(settings):
-    m, f = make(partner="2m")
-    s = settings.model_copy(update={"partners": {"2m": {"name": "2M Edizioni", "audits": 5}}})
+    m, f = make(partner="2M Edizioni")
+    s = settings.model_copy(update={"partners": {}})
     html = html_for(m, f, s)
     assert html.count(escape(t("it", "estimate_notice_partner", partner="2M Edizioni"))) == 2
 
@@ -91,7 +91,7 @@ def test_hours_shown_as_range_cautious_to_expected(settings):
     html = html_for(m, f, settings)
     high, low = round(n.hours_after_cautious), round(n.hours_after_expected)
     assert high >= low
-    assert t("it", "n_hours_after", high=high, low=low) in html
+    assert escape(t("it", "n_hours_after", high=high, low=low)) in html
     assert t("it", "n_hours_today", n=round(n.hours_today)) in html
     assert escape(t("it", "expected_after_monitoring")) in html
     assert t("it", "n_cases_month", n=round(n.cases_per_month)) in html
@@ -127,7 +127,7 @@ def test_buy_and_build_sections(settings):
     build = re.search(r'<ul class="build">(.*?)</ul>', html, re.S).group(1)
     assert "Write the quote" in buy and "Write the quote" not in build
     assert "Read the request" in build
-    assert t("it", "medium") in html or t("it", "small") in html
+    assert t("it", "size_medium") in html or t("it", "size_small") in html
 
 
 def test_svg_has_one_shape_per_step():
@@ -140,15 +140,39 @@ def test_svg_has_one_shape_per_step():
     assert svg.count("<polygon") == roles.count("ai")
     assert svg.count("<circle") == roles.count("person") + 1
     assert svg.count("stroke-dasharray") == 1
-    assert 'role="img"' in svg and "<title>" in svg and "#0C1626" in svg
+    assert 'role="img"' in svg and '<title id="map-title">' in svg and "#0C1626" in svg
 
 
-def test_svg_wraps_at_six_per_row():
-    steps = [step(f"s{i}", 1, f"Step {i}") for i in range(8)]
+def test_svg_wraps_at_four_per_row():
+    steps = [step(f"s{i}", 1, f"Step {i}") for i in range(5)]
     m, _ = make(steps=steps)
     svg = map_svg(m)
     ys = {y for y in re.findall(r'data-row="(\d+)"', svg)}
     assert ys == {"0", "1"}
+    assert len(re.findall(r'data-row="0"', svg)) == 4
+
+
+def test_svg_title_id_and_label_truncation():
+    steps = steps_b()
+    steps[0] = steps[0].model_copy(update={"title": "word " * 40})
+    m, _ = make(steps=steps)
+    svg = map_svg(m)
+    assert '<title id="map-title">' in svg and 'aria-labelledby="map-title"' in svg
+    g = re.search(r'<g data-row="0" data-step="s1">.*?</g>', svg, re.S).group(0)
+    assert g.count('font-size="20"') == 3 and "…" in g
+
+
+def test_check_labels_joined_and_person_help_prefixed():
+    from audit.report import _check_label
+
+    rules_exc = step("a", 5, criteria="rules_with_exceptions", error_cost="low")
+    assert _check_label("it", rules_exc) == (
+        t("it", "ai_exceptions") + " · " + t("it", "person_sample"))
+    helped = step("b", 5, input="free", criteria="judgement", authority=True)
+    assert helped.role.main == "person"
+    assert _check_label("it", helped) == t("it", "help_" + helped.role.also)
+    assert _check_label("it", helped).startswith("Aiuto: ")
+    assert "ingegnere" not in t("it", "person_all")
 
 
 def test_first_step_is_largest_saving_build_step(settings):
