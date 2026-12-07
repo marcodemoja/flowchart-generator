@@ -1,0 +1,205 @@
+"""Map generation (spec §4, §7). The LLM proposes steps, answers closed questions per step and
+checks its own work; code validates drafts, assigns roles (roles.py) and computes numbers
+(numbers.py)."""
+import json
+import re
+
+from pydantic import BaseModel
+
+from audit import i18n
+from audit.facts import FACT_ORDER, enough_for_map
+from audit.interview import AuditState
+from audit.llm import LLM
+from audit.numbers import compute_build, compute_numbers
+from audit.prompts import (JUDGE_STEPS_SYSTEM, REJUDGE_ADDENDUM, STEPS_SYSTEM, VERIFY_SYSTEM,
+                           render)
+from audit.roles import assign_role
+from audit.schemas import UNKNOWN, FactKey, Judgement, ProcessMap, Step, StepDraft
+
+MIN_STEPS = 3
+MAX_STEPS = 12
+MIN_QUOTE_CHARS = 8
+
+
+class Insufficient(Exception):
+    """Not enough real material to build a map without inventing steps."""
+
+
+class StepsProposal(BaseModel):
+    steps: list[StepDraft]
+    main_finding: str
+
+
+class JudgedStep(BaseModel):
+    id: str
+    judgement: Judgement
+    reason: str
+
+
+class StepJudgements(BaseModel):
+    items: list[JudgedStep]
+    main_finding: str = ""  # filled only when a rewrite of the finding is asked
+
+
+class Verdict(BaseModel):
+    unsupported_step_ids: list[str]
+    finding_supported: bool
+
+
+# --- quote check -------------------------------------------------------------------------------
+
+_SPACES = re.compile(r"\s+")
+_EDGES = "\"'`«»“”‘’„.,;:!?…()[]-–— \t\n"
+
+
+def _norm(text: str) -> str:
+    text = text.lower().replace("’", "'").replace("‘", "'")
+    return _SPACES.sub(" ", text).strip()
+
+
+def _norm_quote(quote: str) -> str:
+    return _norm(quote).strip(_EDGES)
+
+
+def _haystack(state: AuditState) -> str:
+    answers = [a for _, a in state.transcript]
+    return _norm("\n".join([state.process_text, *answers, state.example_text]))
+
+
+def _supported(quote: str, haystack: str) -> bool:
+    q = _norm_quote(quote)
+    return len(q) >= MIN_QUOTE_CHARS and q in haystack
+
+
+def _valid_drafts(drafts: list[StepDraft], state: AuditState) -> list[StepDraft]:
+    haystack = _haystack(state)
+    seen: set[str] = set()
+    kept: list[StepDraft] = []
+    for d in drafts:
+        if d.weight <= 0 or d.id in seen:
+            continue
+        seen.add(d.id)
+        if _supported(d.quote, haystack):
+            kept.append(d)
+    if len(kept) < MIN_STEPS:
+        raise Insufficient(f"only {len(kept)} steps are supported by the visitor's words")
+    if len(kept) > MAX_STEPS:
+        heaviest = sorted(range(len(kept)), key=lambda i: (-kept[i].weight, i))[:MAX_STEPS]
+        kept = [kept[i] for i in sorted(heaviest)]
+    return kept
+
+
+# --- payloads (visitor material and drafts only; instructions stay in the system prompt) -------
+
+def _material(state: AuditState) -> dict:
+    return {
+        "process_text": state.process_text,
+        "sector": state.sector,
+        "size": state.size,
+        "transcript": [{"question": q, "answer": a} for q, a in state.transcript],
+        "example_text": state.example_text,
+        "facts": state.facts.model_dump(mode="json"),
+    }
+
+
+def _dumps(data: dict) -> str:
+    return json.dumps(data, ensure_ascii=False)
+
+
+def _draft_json(d: StepDraft) -> dict:
+    return {"id": d.id, "title": d.title, "quote": d.quote, "weight": d.weight}
+
+
+def _judge(state: AuditState, drafts: list[StepDraft], llm: LLM) -> dict[str, JudgedStep]:
+    ids = {d.id for d in drafts}
+    out = llm.ask(system=render(JUDGE_STEPS_SYSTEM, state.lang),
+                  user=_dumps({**_material(state), "steps": [_draft_json(d) for d in drafts]}),
+                  schema=StepJudgements, audit_id=state.audit_id)
+    return {j.id: j for j in out.items if j.id in ids}
+
+
+def _rejudge(state: AuditState, drafts: list[StepDraft], judged: dict[str, JudgedStep],
+             finding: str, rewrite_finding: bool, llm: LLM) -> StepJudgements:
+    previous = [judged[d.id].model_dump(mode="json") for d in drafts if d.id in judged]
+    system = render(JUDGE_STEPS_SYSTEM, state.lang) + render(REJUDGE_ADDENDUM, state.lang)
+    user = _dumps({**_material(state), "steps": [_draft_json(d) for d in drafts],
+                   "previous": previous, "main_finding": finding, "rewrite_finding": rewrite_finding})
+    return llm.ask(system=system, user=user, schema=StepJudgements, audit_id=state.audit_id)
+
+
+def _verify(state: AuditState, drafts: list[StepDraft], judged: dict[str, JudgedStep],
+            finding: str, llm: LLM) -> Verdict:
+    steps = [{**_draft_json(d), "applies_to_share": d.applies_to_share,
+              "judgement": judged[d.id].judgement.model_dump(mode="json"),
+              "reason": judged[d.id].reason}
+             for d in drafts if d.id in judged]
+    return llm.ask(system=render(VERIFY_SYSTEM, state.lang),
+                   user=_dumps({**_material(state), "main_finding": finding, "steps": steps}),
+                   schema=Verdict, audit_id=state.audit_id)
+
+
+# --- assembly ----------------------------------------------------------------------------------
+
+def _step(d: StepDraft, j: JudgedStep | None) -> Step:
+    if j is None:
+        return Step(id=d.id, title=d.title, quote=d.quote, weight=d.weight,
+                    applies_to_share=d.applies_to_share, judgement=None, role=None,
+                    reason="", to_verify=True)
+    return Step(id=d.id, title=d.title, quote=d.quote, weight=d.weight,
+                applies_to_share=d.applies_to_share, judgement=j.judgement,
+                role=assign_role(j.judgement), reason=j.reason)
+
+
+def _missing(state: AuditState) -> list[FactKey]:
+    return [k for k in FACT_ORDER if getattr(state.facts, k) in (None, UNKNOWN)]
+
+
+def build_map(state: AuditState, llm: LLM, partner_name: str | None) -> ProcessMap:
+    """Build the process map. Raises Insufficient when the material cannot support a map;
+    LLMOutputError and BudgetExceeded propagate. `state` is not changed."""
+    if not enough_for_map(state.facts):
+        raise Insufficient("trigger, inputs and decisions are needed")
+
+    proposal = llm.ask(system=render(STEPS_SYSTEM, state.lang), user=_dumps(_material(state)),
+                       schema=StepsProposal, audit_id=state.audit_id)
+    drafts = _valid_drafts(proposal.steps, state)
+    finding = proposal.main_finding.strip()
+
+    judged = _judge(state, drafts, llm)
+    known = {d.id for d in drafts if d.id in judged}  # steps without a judgement are to_verify
+
+    first = _verify(state, drafts, judged, finding, llm)
+    flagged = [d for d in drafts if d.id in known and d.id in set(first.unsupported_step_ids)]
+    finding_ok = first.finding_supported and bool(finding)
+
+    if flagged or not finding_ok:
+        redo = _rejudge(state, flagged, judged, finding, not finding_ok, llm)
+        flagged_ids = {d.id for d in flagged}
+        for j in redo.items:
+            if j.id in flagged_ids:
+                judged[j.id] = j
+        for d in flagged:  # a flagged step the second pass left out cannot be trusted
+            if not any(j.id == d.id for j in redo.items):
+                judged.pop(d.id, None)
+        if not finding_ok and redo.main_finding.strip():
+            finding = redo.main_finding.strip()
+        second = _verify(state, drafts, judged, finding, llm)
+        twice = flagged_ids & set(second.unsupported_step_ids)
+        for step_id in twice:
+            judged.pop(step_id, None)
+        finding_ok = second.finding_supported and bool(finding)
+
+    if not finding_ok:
+        finding = i18n.t(state.lang, "finding_fallback")
+
+    steps = [_step(d, judged.get(d.id)) for d in drafts]
+    return ProcessMap(
+        audit_id=state.audit_id,
+        lang=state.lang,
+        main_finding=finding,
+        steps=steps,
+        numbers=compute_numbers(state.facts, steps),
+        build=compute_build(state.facts, steps),
+        missing=_missing(state),
+        partner=partner_name,
+    )
