@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS audits (
                 CHECK (status IN ('interview', 'building', 'done')),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE audits ADD COLUMN IF NOT EXISTS building_since TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS audits_email ON audits (email);
 
 CREATE TABLE IF NOT EXISTS report_requests (

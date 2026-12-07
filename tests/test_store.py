@@ -32,12 +32,14 @@ def store(request, clock):
     if not PG_URL:
         pytest.skip("TEST_DATABASE_URL not set")
     s = PgStore(PG_URL, clock=clock)
-    s.apply_schema()
-    s.apply_schema()  # idempotent
-    with s.pool.connection() as conn:
-        conn.execute("TRUNCATE contacts, codes, audits, report_requests, usage")
-    yield s
-    s.close()
+    try:
+        s.apply_schema()
+        s.apply_schema()  # idempotent
+        with s.pool.connection() as conn:
+            conn.execute("TRUNCATE contacts, codes, audits, report_requests, usage")
+        yield s
+    finally:
+        s.close()
 
 
 def make_state(audit_id="a1") -> AuditState:
@@ -83,6 +85,13 @@ def test_save_state_keeps_status(store):
     row = store.load_audit("a1")
     assert row.state.asked == 5
     assert row.status == "building"
+
+
+def test_create_audit_duplicate_id_raises_value_error(store):
+    store.create_audit(make_state(), "a@b.it", None)
+    with pytest.raises(ValueError):
+        store.create_audit(make_state(), "a@b.it", None)
+    assert store.audits_started("a@b.it") == 1
 
 
 def test_claim_once_release_and_save_map(store):
@@ -143,10 +152,18 @@ def test_codes_sent_today_by_email_and_ip(store, clock):
     assert store.codes_sent_today(ip="1.1.1.1") == 0
 
 
-def test_upsert_contact_is_idempotent(store):
+def test_upsert_contact_keeps_one_row_and_latest_non_null_partner(store):
+    assert not store.contact_exists("a@b.it")
     store.upsert_contact("A@b.it", None)
-    store.upsert_contact(" a@b.it", "p")
-    store.upsert_contact("a@b.it", "p")
+    assert store.contact_exists("a@b.it")
+    assert store.contact_partner("a@b.it") is None
+    store.upsert_contact(" a@b.it", "p1")
+    assert store.contact_partner("a@b.it") == "p1"
+    store.upsert_contact("a@b.it", None)  # None keeps the existing partner
+    assert store.contact_partner("a@b.it") == "p1"
+    store.upsert_contact("a@b.it", "p2")  # a new value overwrites
+    assert store.contact_partner("a@b.it") == "p2"
+    assert store.contact_count() == 1
 
 
 def test_report_request_and_token_lookup(store):
@@ -154,7 +171,7 @@ def test_report_request_and_token_lookup(store):
     store.save_report_request("a1", "Ana", "Acme", "tok")
     assert store.audit_by_report_token("tok").state.audit_id == "a1"
     assert store.audit_by_report_token("nope") is None
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         store.save_report_request("a1", "Ana", "Acme", "tok")
     assert store.audit_by_report_token("tok") is not None  # still usable after the error
 
@@ -169,6 +186,58 @@ def test_delete_stale_keeps_audits_with_report(store, clock):
     assert store.load_audit("old") is None
     assert store.load_audit("old-report") is not None
     assert store.load_audit("new") is not None
+
+
+def test_delete_stale_removes_old_codes_and_orphan_contacts(store, clock):
+    exp = NOW + timedelta(minutes=10)
+    store.save_code("old@b.it", "h", exp, "1.1.1.1")
+    store.upsert_contact("old@b.it", None)  # no audit: goes
+    store.upsert_contact("kept@b.it", None)  # audit with a report survives: stays
+    store.create_audit(make_state("kept"), "kept@b.it", None)
+    store.save_report_request("kept", "Ana", "Acme", "tok")
+    store.upsert_contact("gone@b.it", None)  # its only audit is deleted: goes
+    store.create_audit(make_state("gone"), "gone@b.it", None)
+    later(clock, days=40)
+    store.save_code("new@b.it", "h", clock.now + timedelta(minutes=10), "1.1.1.1")
+    store.upsert_contact("new@b.it", None)  # fresh contact without audit yet: stays
+    assert store.delete_stale(clock.now - timedelta(days=30)) == 1  # audits only
+    assert store.get_code("old@b.it") is None
+    assert store.get_code("new@b.it") is not None
+    assert not store.contact_exists("old@b.it")
+    assert not store.contact_exists("gone@b.it")
+    assert store.contact_exists("kept@b.it")
+    assert store.contact_exists("new@b.it")
+
+
+def test_codes_kept_until_two_days_old(store, clock):
+    store.save_code("a@b.it", "h", NOW + timedelta(minutes=10), "1.1.1.1")
+    later(clock, days=1, hours=23)
+    store.delete_stale(clock.now - timedelta(days=30))
+    assert store.get_code("a@b.it") is not None
+    later(clock, hours=2)
+    store.delete_stale(clock.now - timedelta(days=30))
+    assert store.get_code("a@b.it") is None
+
+
+def test_stale_building_claim_can_be_taken_over(store, clock):
+    store.create_audit(make_state(), "a@b.it", None)
+    assert store.claim_map_build("a1") is True
+    later(clock, minutes=4)
+    assert store.claim_map_build("a1") is False  # still fresh
+    later(clock, minutes=2)  # 6 minutes since the claim
+    assert store.claim_map_build("a1") is True  # takeover
+    later(clock, minutes=4)
+    assert store.claim_map_build("a1") is False  # takeover restarted the timer
+    store.save_map("a1", make_map())
+    later(clock, minutes=30)
+    assert store.claim_map_build("a1") is False  # done is never re-claimed
+
+
+def test_release_clears_building_timer(store, clock):
+    store.create_audit(make_state(), "a@b.it", None)
+    store.claim_map_build("a1")
+    store.release_map_build("a1")
+    assert store.claim_map_build("a1") is True
 
 
 def test_usage_and_tokens_today(store, clock):
@@ -190,6 +259,12 @@ def test_tokens_today_uses_utc_midnight(store, clock):
     store.add_usage("a1", 5)
     clock.now = datetime(2026, 12, 8, 0, 1, tzinfo=timezone.utc)
     assert store.tokens_today() == 0
+
+
+def test_list_audits_same_timestamp_is_deterministic(store):
+    for i in ("a1", "a3", "a2"):
+        store.create_audit(make_state(i), "a@b.it", None)
+    assert [r.audit_id for r in store.list_audits()] == ["a3", "a2", "a1"]
 
 
 def test_list_audits(store, clock):

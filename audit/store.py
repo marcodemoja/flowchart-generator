@@ -11,6 +11,7 @@ from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
+import psycopg.errors
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
@@ -19,6 +20,9 @@ from audit.llm import Usage
 from audit.schemas import ProcessMap
 
 Clock = Callable[[], datetime]
+
+BUILD_STALE_AFTER = timedelta(minutes=5)
+CODE_RETENTION = timedelta(days=2)
 
 
 def _utc_now() -> datetime:
@@ -69,6 +73,9 @@ class Store(Protocol):
     def bump_attempts(self, email: str) -> int: ...
     def codes_sent_today(self, *, email: str | None = None, ip: str | None = None) -> int: ...
     def upsert_contact(self, email: str, partner: str | None) -> None: ...
+    def contact_exists(self, email: str) -> bool: ...  # for tests
+    def contact_partner(self, email: str) -> str | None: ...  # for tests
+    def contact_count(self) -> int: ...  # for tests
     def audits_used(self, email: str) -> int: ...
     def audits_started(self, email: str) -> int: ...
     def create_audit(self, state: AuditState, email: str, partner: str | None) -> None: ...
@@ -91,7 +98,7 @@ class MemoryStore:
         self.clock = clock
         self._lock = threading.Lock()
         self._codes: list[dict] = []
-        self._contacts: dict[str, str | None] = {}
+        self._contacts: dict[str, dict] = {}
         self._audits: dict[str, dict] = {}
         self._reports: list[dict] = []
         self._usage: list[dict] = []
@@ -134,7 +141,25 @@ class MemoryStore:
 
     def upsert_contact(self, email, partner):
         with self._lock:
-            self._contacts[_norm(email)] = partner
+            e = _norm(email)
+            row = self._contacts.get(e)
+            if row is None:
+                self._contacts[e] = {"partner": partner, "created_at": self.clock()}
+            elif partner is not None:
+                row["partner"] = partner
+
+    def contact_exists(self, email):
+        with self._lock:
+            return _norm(email) in self._contacts
+
+    def contact_partner(self, email):
+        with self._lock:
+            row = self._contacts.get(_norm(email))
+            return row["partner"] if row else None
+
+    def contact_count(self):
+        with self._lock:
+            return len(self._contacts)
 
     def audits_used(self, email):
         e = _norm(email)
@@ -149,10 +174,13 @@ class MemoryStore:
     # audits
     def create_audit(self, state, email, partner):
         with self._lock:
+            if state.audit_id in self._audits:
+                raise ValueError(f"duplicate audit id {state.audit_id}")
             self._audits[state.audit_id] = {
                 "email": _norm(email), "partner": partner,
                 "state": state.model_dump(mode="json"), "map": None,
                 "status": "interview", "created_at": self.clock(),
+                "building_since": None,
             }
 
     def _row(self, a: dict) -> AuditRow:
@@ -177,8 +205,16 @@ class MemoryStore:
     def claim_map_build(self, audit_id):
         with self._lock:
             a = self._audits.get(audit_id)
-            if a and a["status"] == "interview":
+            if not a:
+                return False
+            now = self.clock()
+            stale = (
+                a["status"] == "building"
+                and (a["building_since"] is None or a["building_since"] < now - BUILD_STALE_AFTER)
+            )
+            if a["status"] == "interview" or stale:
                 a["status"] = "building"
+                a["building_since"] = now
                 return True
             return False
 
@@ -188,12 +224,14 @@ class MemoryStore:
             if a:
                 a["map"] = m.model_dump(mode="json")
                 a["status"] = "done"
+                a["building_since"] = None
 
     def release_map_build(self, audit_id):
         with self._lock:
             a = self._audits.get(audit_id)
             if a and a["status"] == "building":
                 a["status"] = "interview"
+                a["building_since"] = None
 
     # reports
     def save_report_request(self, audit_id, name, company, token):
@@ -231,7 +269,9 @@ class MemoryStore:
     def list_audits(self, limit=200):
         with self._lock:
             with_report = {r["audit_id"] for r in self._reports}
-            items = sorted(self._audits.items(), key=lambda kv: kv[1]["created_at"], reverse=True)
+            items = sorted(
+                self._audits.items(), key=lambda kv: (kv[1]["created_at"], kv[0]), reverse=True
+            )
             return [
                 AuditSummary(
                     audit_id=i, email=a["email"], partner=a["partner"], status=a["status"],
@@ -250,13 +290,23 @@ class MemoryStore:
             ]
             for i in stale:
                 del self._audits[i]
+            code_cutoff = self.clock() - CODE_RETENTION
+            self._codes = [c for c in self._codes if c["created_at"] >= code_cutoff]
+            with_audit = {a["email"] for a in self._audits.values()}
+            self._contacts = {
+                e: c for e, c in self._contacts.items()
+                if e in with_audit or c["created_at"] >= older_than
+            }
             return len(stale)
 
 
 class PgStore:
     def __init__(self, database_url: str, clock: Clock = _utc_now):
         self.clock = clock
-        self.pool = ConnectionPool(database_url, min_size=1, max_size=5, open=True)
+        self.pool = ConnectionPool(
+            database_url, min_size=1, max_size=5, open=True,
+            check=ConnectionPool.check_connection,
+        )
 
     def close(self) -> None:
         self.pool.close()
@@ -318,9 +368,19 @@ class PgStore:
     def upsert_contact(self, email, partner):
         self._exec(
             "INSERT INTO contacts (email, partner, created_at) VALUES (%s, %s, %s)"
-            " ON CONFLICT (email) DO UPDATE SET partner = EXCLUDED.partner",
+            " ON CONFLICT (email) DO UPDATE SET partner = COALESCE(EXCLUDED.partner, contacts.partner)",
             (_norm(email), partner, self.clock()),
         )
+
+    def contact_exists(self, email):
+        return self._one("SELECT 1 FROM contacts WHERE email = %s", (_norm(email),)) is not None
+
+    def contact_partner(self, email):
+        row = self._one("SELECT partner FROM contacts WHERE email = %s", (_norm(email),))
+        return row[0] if row else None
+
+    def contact_count(self):
+        return self._one("SELECT count(*) FROM contacts")[0]
 
     def audits_used(self, email):
         return self._one(
@@ -332,10 +392,15 @@ class PgStore:
 
     # audits
     def create_audit(self, state, email, partner):
-        self._exec(
-            "INSERT INTO audits (id, email, partner, state, created_at) VALUES (%s, %s, %s, %s, %s)",
-            (state.audit_id, _norm(email), partner, Jsonb(state.model_dump(mode="json")), self.clock()),
-        )
+        try:
+            self._exec(
+                "INSERT INTO audits (id, email, partner, state, created_at)"
+                " VALUES (%s, %s, %s, %s, %s)",
+                (state.audit_id, _norm(email), partner, Jsonb(state.model_dump(mode="json")),
+                 self.clock()),
+            )
+        except psycopg.errors.UniqueViolation as e:
+            raise ValueError(f"duplicate audit id {state.audit_id}") from e
 
     @staticmethod
     def _audit_row(r) -> AuditRow:
@@ -359,32 +424,39 @@ class PgStore:
         )
 
     def claim_map_build(self, audit_id):
+        now = self.clock()
         row = self._one(
-            "UPDATE audits SET status = 'building' WHERE id = %s AND status = 'interview'"
+            "UPDATE audits SET status = 'building', building_since = %s WHERE id = %s"
+            " AND (status = 'interview' OR (status = 'building'"
+            " AND (building_since IS NULL OR building_since < %s)))"
             " RETURNING id",
-            (audit_id,),
+            (now, audit_id, now - BUILD_STALE_AFTER),
         )
         return row is not None
 
     def save_map(self, audit_id, m):
         self._exec(
-            "UPDATE audits SET map = %s, status = 'done' WHERE id = %s",
+            "UPDATE audits SET map = %s, status = 'done', building_since = NULL WHERE id = %s",
             (Jsonb(m.model_dump(mode="json")), audit_id),
         )
 
     def release_map_build(self, audit_id):
         self._exec(
-            "UPDATE audits SET status = 'interview' WHERE id = %s AND status = 'building'",
+            "UPDATE audits SET status = 'interview', building_since = NULL"
+            " WHERE id = %s AND status = 'building'",
             (audit_id,),
         )
 
     # reports
     def save_report_request(self, audit_id, name, company, token):
-        self._exec(
-            "INSERT INTO report_requests (audit_id, name, company, token, created_at)"
-            " VALUES (%s, %s, %s, %s, %s)",
-            (audit_id, name, company, token, self.clock()),
-        )
+        try:
+            self._exec(
+                "INSERT INTO report_requests (audit_id, name, company, token, created_at)"
+                " VALUES (%s, %s, %s, %s, %s)",
+                (audit_id, name, company, token, self.clock()),
+            )
+        except psycopg.errors.UniqueViolation as e:
+            raise ValueError("duplicate report token") from e
 
     def audit_by_report_token(self, token):
         r = self._one(
@@ -420,14 +492,22 @@ class PgStore:
             "SELECT a.id, a.email, a.partner, a.status, a.created_at,"
             " EXISTS (SELECT 1 FROM report_requests r WHERE r.audit_id = a.id),"
             " a.map ->> 'main_finding'"
-            " FROM audits a ORDER BY a.created_at DESC LIMIT %s",
+            " FROM audits a ORDER BY a.created_at DESC, a.id DESC LIMIT %s",
             (limit,),
         )
         return [AuditSummary(*r) for r in rows]
 
     def delete_stale(self, older_than):
-        return self._exec(
-            "DELETE FROM audits a WHERE a.created_at < %s"
-            " AND NOT EXISTS (SELECT 1 FROM report_requests r WHERE r.audit_id = a.id)",
-            (older_than,),
-        )
+        with self.pool.connection() as conn:
+            n = conn.execute(
+                "DELETE FROM audits a WHERE a.created_at < %s"
+                " AND NOT EXISTS (SELECT 1 FROM report_requests r WHERE r.audit_id = a.id)",
+                (older_than,),
+            ).rowcount
+            conn.execute("DELETE FROM codes WHERE created_at < %s", (self.clock() - CODE_RETENTION,))
+            conn.execute(
+                "DELETE FROM contacts c WHERE c.created_at < %s"
+                " AND NOT EXISTS (SELECT 1 FROM audits a WHERE a.email = c.email)",
+                (older_than,),
+            )
+        return n
