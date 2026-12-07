@@ -15,7 +15,8 @@ LANGUAGE_NAMES = {"it": "Italian", "en": "English"}
 # What each fact means, for the question and extraction prompts (spec §3).
 FACT_GUIDE = {
     "trigger": "what starts the process and through which channel (email, phone, web form, paper, "
-               "a date in the calendar), and what comes out at the end and who receives it",
+               "a date in the calendar), and what comes out at the end and who receives it; both "
+               "parts may be asked together in one short sentence",
     "people": "who works on the process, how many people, and who has the last word",
     "inputs": "what arrives at the start: fixed fields (a web form, a spreadsheet row), documents "
               "with a known layout (invoices, order forms), free text (an email written by hand) or images",
@@ -25,8 +26,10 @@ FACT_GUIDE = {
     "minutes_per_case": "how many minutes of work one case takes in total, adding up all the people "
                         "involved (a number)",
     "heaviest_part": "which part of the work takes most of the time",
-    "errors": "what goes wrong, how often, and what an error costs",
-    "delay_cost": "what a slow or late answer costs (lost customers, penalties, stress, nothing)",
+    "errors": "what happens when something goes wrong, how often, and what it causes (work done "
+              "again, a wrong answer to a client, a lost client); never ask for money amounts",
+    "delay_cost": "what a slow or late answer causes (clients who go elsewhere, complaints, rework, "
+                  "stress, nothing); never ask for money amounts",
     "systems": "the tools involved: email, spreadsheets, management software, paper, chat",
 }
 
@@ -184,9 +187,13 @@ REJUDGE_ADDENDUM = """\
 This is a second pass. A check found that the earlier judgement of these steps, or the main finding, \
 was not supported by the visitor's material. The user message also holds the earlier judgements \
 (previous) and the current main finding (main_finding). Judge the listed steps again from the material \
-alone, changing whatever the material does not support. If rewrite_finding is true, also write a new \
-main_finding: one sentence in {language}, at most 25 words, that the material clearly supports; \
-otherwise leave main_finding empty."""
+alone, changing whatever the material does not support. Leave main_finding empty unless you are asked \
+below to rewrite it."""
+
+REWRITE_FINDING_ADDENDUM = """\
+
+The current main finding was not supported by the material: also write a new main_finding, one \
+sentence in {language}, at most 25 words, that the material clearly supports."""
 
 VERIFY_SYSTEM = """\
 You check a process map against what the visitor actually wrote. You are strict and literal.

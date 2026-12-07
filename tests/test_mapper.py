@@ -268,3 +268,42 @@ def test_partner_name_carried_into_map():
     assert build_map(state(), fake(), "2M Edizioni").partner == "2M Edizioni"
     assert build_map(state(), fake(), None).partner is None
 
+
+
+def test_finding_supported_by_first_check_survives_unsupported_second():
+    flagged = Verdict(unsupported_step_ids=["s2"], finding_supported=True)
+    no = Verdict(unsupported_step_ids=[], finding_supported=False)
+    llm = fake(judgements=[judged(), judged(["s2"])], verdicts=[flagged, no])
+    assert build_map(state(), llm, None).main_finding == FINDING
+    # a rewrite the model was not asked for is ignored
+    stray = StepJudgements(items=judged(["s2"]).items, main_finding="Altra frase.")
+    llm = fake(judgements=[judged(), stray], verdicts=[flagged, no])
+    assert build_map(state(), llm, None).main_finding == FINDING
+    assert "rewrite_finding" not in llm.calls[3][2] and "rewrite the main_finding" not in llm.calls[3][1]
+
+
+def test_rewritten_finding_unsupported_falls_back():
+    no = Verdict(unsupported_step_ids=[], finding_supported=False)
+    rewritten = StepJudgements(items=[], main_finding="Il tempo va nel preparare il preventivo.")
+    llm = fake(judgements=[judged(), rewritten], verdicts=[no, no])
+    m = build_map(state(), llm, None)
+    assert m.main_finding == i18n.t("it", "finding_fallback")
+    system, user = llm.calls[3][1:]
+    assert "not supported by the material" in system
+    assert "rewrite_finding" not in user
+
+
+def test_quote_cannot_span_two_sources():
+    quote = "Prepariamo il preventivo in PDF dal gestionale. Alla fine lo mandiamo al cliente"
+    drafts = [*DRAFTS[:5], DRAFTS[5].model_copy(update={"quote": quote})]
+    llm = fake(drafts=drafts, judgements=[judged(["s1", "s2", "s3", "s4", "s5"])])
+    m = build_map(state(), llm, None)
+    assert "s6" not in [s.id for s in m.steps]
+
+
+def test_valid_later_duplicate_survives_bad_first_quote():
+    bad = DRAFTS[0].model_copy(update={"quote": "Archiviamo tutto nel cloud aziendale"})
+    llm = fake(drafts=[bad, *DRAFTS])
+    m = build_map(state(), llm, None)
+    assert [s.id for s in m.steps] == ["s1", "s2", "s3", "s4", "s5", "s6"]
+    assert m.steps[0].quote == DRAFTS[0].quote

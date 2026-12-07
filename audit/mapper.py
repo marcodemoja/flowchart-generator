@@ -11,8 +11,8 @@ from audit.facts import FACT_ORDER, enough_for_map
 from audit.interview import AuditState
 from audit.llm import LLM
 from audit.numbers import compute_build, compute_numbers
-from audit.prompts import (JUDGE_STEPS_SYSTEM, REJUDGE_ADDENDUM, STEPS_SYSTEM, VERIFY_SYSTEM,
-                           render)
+from audit.prompts import (JUDGE_STEPS_SYSTEM, REJUDGE_ADDENDUM, REWRITE_FINDING_ADDENDUM,
+                           STEPS_SYSTEM, VERIFY_SYSTEM, render)
 from audit.roles import assign_role
 from audit.schemas import UNKNOWN, FactKey, Judgement, ProcessMap, Step, StepDraft
 
@@ -63,12 +63,13 @@ def _norm_quote(quote: str) -> str:
 
 def _haystack(state: AuditState) -> str:
     answers = [a for _, a in state.transcript]
-    return _norm("\n".join([state.process_text, *answers, state.example_text]))
+    # "\x00" survives _norm, so a quote cannot match across two sources.
+    return _norm("\x00".join([state.process_text, *answers, state.example_text]))
 
 
 def _supported(quote: str, haystack: str) -> bool:
     q = _norm_quote(quote)
-    return len(q) >= MIN_QUOTE_CHARS and q in haystack
+    return len(q) >= MIN_QUOTE_CHARS and "\x00" not in q and q in haystack
 
 
 def _valid_drafts(drafts: list[StepDraft], state: AuditState) -> list[StepDraft]:
@@ -76,11 +77,10 @@ def _valid_drafts(drafts: list[StepDraft], state: AuditState) -> list[StepDraft]
     seen: set[str] = set()
     kept: list[StepDraft] = []
     for d in drafts:
-        if d.weight <= 0 or d.id in seen:
+        if d.weight <= 0 or not _supported(d.quote, haystack) or d.id in seen:
             continue
         seen.add(d.id)
-        if _supported(d.quote, haystack):
-            kept.append(d)
+        kept.append(d)
     if len(kept) < MIN_STEPS:
         raise Insufficient(f"only {len(kept)} steps are supported by the visitor's words")
     if len(kept) > MAX_STEPS:
@@ -122,8 +122,10 @@ def _rejudge(state: AuditState, drafts: list[StepDraft], judged: dict[str, Judge
              finding: str, rewrite_finding: bool, llm: LLM) -> StepJudgements:
     previous = [judged[d.id].model_dump(mode="json") for d in drafts if d.id in judged]
     system = render(JUDGE_STEPS_SYSTEM, state.lang) + render(REJUDGE_ADDENDUM, state.lang)
+    if rewrite_finding:
+        system += render(REWRITE_FINDING_ADDENDUM, state.lang)
     user = _dumps({**_material(state), "steps": [_draft_json(d) for d in drafts],
-                   "previous": previous, "main_finding": finding, "rewrite_finding": rewrite_finding})
+                   "previous": previous, "main_finding": finding})
     return llm.ask(system=system, user=user, schema=StepJudgements, audit_id=state.audit_id)
 
 
@@ -173,6 +175,7 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None) -> ProcessM
     finding_ok = first.finding_supported and bool(finding)
 
     if flagged or not finding_ok:
+        first_ok = finding_ok
         redo = _rejudge(state, flagged, judged, finding, not finding_ok, llm)
         flagged_ids = {d.id for d in flagged}
         for j in redo.items:
@@ -181,13 +184,16 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None) -> ProcessM
         for d in flagged:  # a flagged step the second pass left out cannot be trusted
             if not any(j.id == d.id for j in redo.items):
                 judged.pop(d.id, None)
-        if not finding_ok and redo.main_finding.strip():
+        rewritten = not first_ok and bool(redo.main_finding.strip())
+        if rewritten:
             finding = redo.main_finding.strip()
         second = _verify(state, drafts, judged, finding, llm)
         twice = flagged_ids & set(second.unsupported_step_ids)
         for step_id in twice:
             judged.pop(step_id, None)
-        finding_ok = second.finding_supported and bool(finding)
+        # Fall back only when unsupported on both checks: a finding the first check supported
+        # stays unless the second pass rewrote it and the rewrite is unsupported.
+        finding_ok = (second.finding_supported if rewritten or not first_ok else True) and bool(finding)
 
     if not finding_ok:
         finding = i18n.t(state.lang, "finding_fallback")

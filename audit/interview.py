@@ -85,7 +85,7 @@ def merge_facts(facts: Facts, update: FactsUpdate) -> Facts:
             if old is None:
                 data[key] = UNKNOWN
         elif key in NUMERIC_FACTS:
-            if isinstance(new, (int, float)) and math.isfinite(new) and new >= 0:
+            if isinstance(new, (int, float)) and math.isfinite(new) and new > 0:
                 data[key] = float(new)
             elif old is None or old == UNKNOWN:
                 data[key] = UNKNOWN
@@ -173,8 +173,7 @@ def absorb_answer(state: AuditState, answer: str, llm: LLM, *,
         }, llm)
         facts = merge_facts(state.facts, update)
         if getattr(facts, fact) is None:  # nothing read for the asked fact: never ask it again
-            fallback = answer.strip() if fact not in NUMERIC_FACTS and fact != "systems" else UNKNOWN
-            facts = facts.model_copy(update={fact: fallback})
+            facts = facts.model_copy(update={fact: UNKNOWN})
     transcript = [*state.transcript, (pending.text, answer)]
     probe = state.model_copy(update={"transcript": transcript})
     question = _next_question(probe, facts, state.asked, llm, max_questions)

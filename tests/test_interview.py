@@ -1,6 +1,6 @@
 import pytest
 
-from audit.facts import missing_facts
+from audit.facts import enough_for_map, missing_facts
 from audit.interview import AuditState, FactsUpdate, absorb_answer, start
 from audit.llm import BudgetExceeded, FakeLLM
 from audit.schemas import UNKNOWN, Facts, Question
@@ -87,7 +87,7 @@ def test_dont_know_stores_unknown(answer, fact):
     q = absorb_answer(s, answer, llm)
     assert getattr(s.facts, fact) == UNKNOWN
     assert FactsUpdate not in schemas(llm)
-    assert s.transcript[-1] == (s.transcript[-1][0], answer)
+    assert s.transcript[-1] == ("Come ti arriva la richiesta?", answer)
     assert q is not None and s.asked == 4
 
 
@@ -143,11 +143,12 @@ def test_no_question_when_description_covers_everything():
     assert s.pending is None and s.asked == 0
 
 
-def test_unextracted_answers_fall_back():
+def test_unextracted_answers_become_unknown():
     s = state(pending=Q(fact="errors"), asked=1)
     llm = FakeLLM({FactsUpdate: [FactsUpdate()], Question: [Q()]})
     absorb_answer(s, "Ogni tanto sbagliamo il prezzo", llm)
-    assert s.facts.errors == "Ogni tanto sbagliamo il prezzo"
+    assert s.facts.errors == UNKNOWN
+    assert s.transcript[-1][1] == "Ogni tanto sbagliamo il prezzo"
 
     s = state(pending=Q(fact="minutes_per_case", input="number"), asked=1)
     llm = FakeLLM({FactsUpdate: [FactsUpdate()], Question: [Q()]})
@@ -163,12 +164,33 @@ def test_number_in_words_is_extracted_by_llm():
     assert "circa 30-40" in llm.calls[0][2]
 
 
-@pytest.mark.parametrize("bad", [-5, float("nan"), float("inf")])
+@pytest.mark.parametrize("bad", [0, -5, float("nan"), float("inf")])
 def test_invalid_numbers_become_unknown(bad):
     s = state(pending=Q(fact="volume_per_week", input="number"), asked=1)
     llm = FakeLLM({FactsUpdate: [FactsUpdate(volume_per_week=bad)], Question: [Q()]})
     absorb_answer(s, "tante", llm)
     assert s.facts.volume_per_week == UNKNOWN
+
+
+def test_zero_does_not_overwrite_known_number():
+    s = state(facts=Facts(volume_per_week=30), pending=Q(fact="people"), asked=1)
+    llm = FakeLLM({FactsUpdate: [FactsUpdate(volume_per_week=0, people="Anna")], Question: [Q()]})
+    absorb_answer(s, "Anna", llm)
+    assert s.facts.volume_per_week == 30
+
+
+def test_ten_unreadable_answers_never_make_a_map():
+    from audit.mapper import Insufficient, StepsProposal, build_map
+    s = state(pending=Q(fact="trigger"), asked=1)
+    llm = FakeLLM({FactsUpdate: [FactsUpdate()] * 10, Question: [Q()] * 10})
+    for a in ["lorem ipsum", "non ho capito"] * 5:
+        if s.pending is None:
+            break
+        absorb_answer(s, a, llm)
+    assert not enough_for_map(s.facts)
+    with pytest.raises(Insufficient):
+        build_map(s, llm, None)
+    assert StepsProposal not in schemas(llm)
 
 
 def test_extraction_does_not_erase_known_facts():
