@@ -1,0 +1,354 @@
+// Smoke tests for the visitor pages. Run: node --test web/tests/
+// Uses the globally installed `playwright` package (not @playwright/test). The API is mocked with
+// page.route; the pages are served by a tiny static server over web/.
+'use strict';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
+};
+
+let server, base, browser;
+
+before(async () => {
+  server = http.createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const file = path.join(ROOT, p);
+    if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      res.writeHead(404); res.end('not found'); return;
+    }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  if (browser) await browser.close();
+  if (server) await new Promise((r) => server.close(r));
+});
+
+const PHONE = { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
+
+const QUESTIONS = [
+  { fact: 'systems', text: 'Quali strumenti usi per gestire le richieste?', input: 'text', options: [] },
+  { fact: 'volume_per_week', text: 'Quante richieste arrivano in una settimana?', input: 'number', options: [] },
+  { fact: 'errors', text: 'Quanto spesso capita un errore?', input: 'choice',
+    options: ['Quasi mai', 'Qualche volta al mese', 'Ogni settimana'] },
+];
+
+function makeMap(overrides = {}) {
+  const j = (input, criteria, error_cost, authority = false, ready_made = false) =>
+    ({ input, criteria, error_cost, authority, ready_made });
+  return {
+    audit_id: 'a1', lang: 'it',
+    main_finding: 'La maggior parte del tempo va nel ricopiare le richieste nel gestionale.',
+    steps: [
+      { id: 's1', title: 'Leggere la richiesta', quote: 'le richieste arrivano via email, ognuna diversa',
+        weight: 30, applies_to_share: 1, judgement: j('free', 'rules', 'medium'),
+        role: { rule: 4, main: 'ai', also: 'rules_check', check: 'person_uncertain', remaining_share: 0.25 },
+        reason: 'Il testo è libero ma il criterio è una regola.', to_verify: false },
+      { id: 's2', title: 'Calcolare il prezzo', quote: 'il listino è in un foglio Excel',
+        weight: 30, applies_to_share: 1, judgement: j('structured', 'rules', 'low', false, true),
+        role: { rule: 3, main: 'rules', also: 'none', check: 'none', remaining_share: 0 },
+        reason: 'Dati strutturati e regole chiare.', to_verify: false },
+      { id: 's3', title: 'Approvare lo sconto', quote: 'lo sconto lo decide il titolare',
+        weight: 20, applies_to_share: 0.4, judgement: j('free', 'judgement', 'high', true),
+        role: { rule: 1, main: 'person', also: 'ai_prepares', check: 'none', remaining_share: 1 },
+        reason: 'Serve un’approvazione.', to_verify: false },
+      { id: 's4', title: 'Controllare la disponibilità', quote: 'a volte chiamiamo il magazzino',
+        weight: 20, applies_to_share: 1, judgement: null, role: null,
+        reason: 'Le risposte non bastano per decidere.', to_verify: true },
+    ],
+    numbers: { cases_per_month: 173.2, hours_today: 57.7, hours_after_expected: 12.4,
+      hours_after_cautious: 20.3, person_cases_share: 0.42 },
+    build: { points: 9, size: 'medium', buy_step_ids: ['s2'], build_step_ids: ['s1', 's3'] },
+    missing: ['errors'], partner: null,
+    ...overrides,
+  };
+}
+
+// Mock API. `opts` can override any route with a function (body, state) -> [status, json|null].
+async function mockApi(page, opts = {}) {
+  const state = {
+    calls: [], qIndex: 0, status: 'interview', map: null,
+    questions: opts.questions || QUESTIONS, mapData: opts.map || makeMap(),
+  };
+  const routes = {
+    'POST /access/code': () => [204, null],
+    'POST /access/verify': () => [200, { token: 'tok-1', audits_left: 2 }],
+    'POST /audits': () => [200, { audit_id: 'a1', question: state.questions[0] }],
+    'POST /audits/a1/answers': () => {
+      state.qIndex += 1;
+      return [200, { question: state.questions[state.qIndex] || null }];
+    },
+    'POST /audits/a1/example': () => [204, null],
+    'POST /audits/a1/map': () => { state.status = 'done'; state.map = state.mapData; return [200, state.mapData]; },
+    'GET /audits/a1': () => [200, { status: state.status,
+      question: state.status === 'interview' ? state.questions[state.qIndex] || null : null, map: state.map }],
+    'POST /audits/a1/report': () => [202, null],
+    ...opts.routes,
+  };
+  await page.route((url) => /^\/(access|audits)(\/|$)/.test(url.pathname), async (route) => {
+    const req = route.request();
+    const key = `${req.method()} ${new URL(req.url()).pathname}`;
+    let body = null;
+    try { body = req.postDataJSON(); } catch { body = null; }
+    state.calls.push({ key, body, auth: req.headers()['authorization'] || null });
+    const handler = routes[key];
+    if (!handler) { await route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not_found"}' }); return; }
+    const [status, json] = handler(body, state);
+    await route.fulfill({ status, contentType: 'application/json', body: json === null ? '' : JSON.stringify(json) });
+  });
+  return state;
+}
+
+async function login(page, email = 'ana@acme.it') {
+  await page.getByLabel('La tua email di lavoro').fill(email);
+  await page.getByRole('button', { name: 'Mandami il codice' }).click();
+  await page.getByLabel('Codice di 6 cifre').fill('123456');
+  await page.getByRole('button', { name: 'Conferma il codice' }).click();
+}
+
+async function describeProcess(page) {
+  await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
+  await page.getByRole('button', { name: 'Richieste di preventivo' }).click();
+  await page.getByLabel('Descrivi il processo').fill(
+    'Riceviamo richieste di preventivo via email, le ricopiamo nel gestionale e calcoliamo il prezzo dal listino.');
+  await page.getByLabel('Settore').fill('Distribuzione');
+  await page.getByLabel("Dimensione dell'azienda").selectOption('10-49');
+  await page.getByRole('button', { name: 'Inizia le domande' }).click();
+}
+
+async function seedSession(context) {
+  await context.addInitScript(() => {
+    sessionStorage.setItem('audit.token', 'tok-1');
+    sessionStorage.setItem('audit.id', 'a1');
+    sessionStorage.setItem('audit.email', 'ana@acme.it');
+  });
+}
+
+test('visitor completes an audit on a phone viewport', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page);
+  await page.goto(`${base}/it/dove-serve-ai/?p=acme`);
+  await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
+  await page.screenshot({ path: '/tmp/audit-start-phone.png', fullPage: true });
+
+  await login(page);
+  const verify = api.calls.find((c) => c.key === 'POST /access/verify');
+  assert.deepEqual(verify.body, { email: 'ana@acme.it', code: '123456', partner: 'acme' });
+  assert.deepEqual(api.calls.find((c) => c.key === 'POST /access/code').body, { email: 'ana@acme.it', lang: 'it' });
+
+  await describeProcess(page);
+  const created = api.calls.find((c) => c.key === 'POST /audits');
+  assert.equal(created.auth, 'Bearer tok-1');
+  assert.equal(created.body.lang, 'it');
+  assert.equal(created.body.size, '10-49');
+
+  // Question 1: text
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
+  await page.getByLabel(QUESTIONS[0].text).fill('Email e gestionale');
+  await page.getByRole('button', { name: 'Avanti' }).click();
+  // Question 2: number
+  await page.getByText('Domanda 2', { exact: true }).waitFor();
+  const num = page.getByLabel(QUESTIONS[1].text);
+  assert.equal(await num.getAttribute('type'), 'number');
+  assert.equal(await num.getAttribute('inputmode'), 'decimal');
+  await num.fill('40');
+  await page.getByRole('button', { name: 'Avanti' }).click();
+  // Question 3: choice, answered with a radio
+  await page.getByText('Domanda 3', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Non lo so' }).waitFor();
+  await page.getByLabel('Qualche volta al mese').check();
+  await page.getByRole('button', { name: 'Avanti' }).click();
+  const answers = api.calls.filter((c) => c.key === 'POST /audits/a1/answers').map((c) => c.body.answer);
+  assert.deepEqual(answers, ['Email e gestionale', '40', 'Qualche volta al mese']);
+
+  // Example: skipped
+  await page.getByRole('button', { name: 'Salta e crea la mappa' }).click();
+  assert.equal(api.calls.some((c) => c.key === 'POST /audits/a1/example'), false);
+
+  // Map
+  const mapScreen = page.locator('[data-screen="map"]');
+  await mapScreen.getByRole('heading', { level: 1, name: 'Mappa del processo' }).waitFor();
+  const notice = mapScreen.locator('.audit-notice').first();
+  await notice.waitFor();
+  assert.match(await notice.textContent(), /Questa mappa è una prima stima/);
+  const finding = mapScreen.getByText(makeMap().main_finding);
+  assert.ok((await notice.boundingBox()).y < (await finding.boundingBox()).y, 'notice above the finding');
+  const items = mapScreen.locator('ol.audit-steps > li');
+  assert.equal(await items.count(), 4);
+  assert.match(await items.nth(0).textContent(), /AI/);
+  assert.match(await items.nth(1).textContent(), /Regole software/);
+  assert.match(await items.nth(2).textContent(), /Persona/);
+  assert.match(await items.nth(3).textContent(), /Da verificare/);
+  assert.equal(await items.nth(0).locator('blockquote').textContent(), makeMap().steps[0].quote);
+  await mapScreen.getByText("Con l'AI: tra 12 e 20 ore al mese").waitFor();
+  await mapScreen.getByText('Dimensione: media').waitFor();
+  const all = await page.locator('main').textContent();
+  assert.equal(all.includes('€'), false);
+  await page.screenshot({ path: '/tmp/audit-map-phone.png', fullPage: true });
+
+  // Report
+  await page.getByLabel('Nome', { exact: true }).fill('Ana');
+  await page.getByLabel('Azienda', { exact: true }).fill('Acme Srl');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Mandami il rapporto' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Rapporto in arrivo' }).waitFor();
+  const report = api.calls.find((c) => c.key === 'POST /audits/a1/report');
+  assert.deepEqual(report.body, { name: 'Ana', company: 'Acme Srl', consent: true });
+  await context.close();
+});
+
+test('daily limit shows its message', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await mockApi(page, { routes: { 'POST /audits': () => [503, { error: 'daily_limit' }] } });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await login(page);
+  await describeProcess(page);
+  await page.getByRole('heading', { level: 1, name: 'Per oggi abbiamo raggiunto il limite' }).waitFor();
+  await page.getByRole('link', { name: /Mandati il link per email/ }).waitFor();
+  await context.close();
+});
+
+test('step title with markup is shown as text', async () => {
+  const context = await browser.newContext(PHONE);
+  await seedSession(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  let dialog = false;
+  page.on('dialog', async (d) => { dialog = true; await d.dismiss(); });
+  const evil = '<img src=x onerror=alert(1)>';
+  const m = makeMap();
+  m.steps[0].title = evil;
+  m.steps[0].quote = '<b>citazione</b>';
+  m.main_finding = '<script>alert(2)</script>';
+  const api = await mockApi(page, { map: m });
+  api.status = 'done'; api.map = m;
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  const mapScreen = page.locator('[data-screen="map"]');
+  await mapScreen.locator('ol.audit-steps > li').first().waitFor();
+  assert.match(await mapScreen.locator('ol.audit-steps > li').first().textContent(), /<img src=x onerror=alert\(1\)>/);
+  assert.equal(await page.locator('main img').count(), 0);
+  assert.equal(await page.locator('main b').count(), 0);
+  await mapScreen.getByText(m.main_finding).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(dialog, false);
+  await context.close();
+});
+
+test('page has no horizontal scroll at 360px', async () => {
+  const context = await browser.newContext({ ...PHONE, viewport: { width: 360, height: 780 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await mockApi(page);
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await page.getByRole('heading', { level: 1, name: "Dove serve l'AI?" }).waitFor();
+  const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(await width() <= 360, `start: ${await width()}`);
+  await login(page);
+  await describeProcess(page);
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
+  assert.ok(await width() <= 360, `question: ${await width()}`);
+  await page.getByLabel(QUESTIONS[0].text).fill('Email');
+  await page.getByRole('button', { name: 'Avanti' }).click();
+  await page.getByText('Domanda 2', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Non lo so' }).click();
+  await page.getByText('Domanda 3', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Non lo so' }).click();
+  await page.getByRole('button', { name: 'Salta e crea la mappa' }).click();
+  await page.locator('[data-screen="map"] ol.audit-steps > li').first().waitFor();
+  assert.ok(await width() <= 360, `map: ${await width()}`);
+  await context.close();
+});
+
+test('"non lo so" submits the fixed answer', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page);
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await login(page);
+  await describeProcess(page);
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Non lo so' }).click();
+  await page.getByText('Domanda 2', { exact: true }).waitFor();
+  const answers = api.calls.filter((c) => c.key === 'POST /audits/a1/answers').map((c) => c.body.answer);
+  assert.deepEqual(answers, ['non lo so']);
+  await context.close();
+});
+
+test('session survives a reload on the question screen', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page);
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await login(page);
+  await describeProcess(page);
+  await page.getByLabel(QUESTIONS[0].text).fill('Email');
+  await page.getByRole('button', { name: 'Avanti' }).click();
+  await page.getByText('Domanda 2', { exact: true }).waitFor();
+
+  await page.reload();
+  const stored = await page.evaluate(() => [sessionStorage.getItem('audit.token'), sessionStorage.getItem('audit.id')]);
+  assert.deepEqual(stored, ['tok-1', 'a1']);
+  await page.getByLabel(QUESTIONS[1].text).waitFor();
+  await page.getByText('Domanda 2', { exact: true }).waitFor();
+  const restore = api.calls.filter((c) => c.key === 'GET /audits/a1');
+  assert.ok(restore.length >= 1);
+  assert.equal(restore.at(-1).auth, 'Bearer tok-1');
+  await context.close();
+});
+
+test('building conflict polls until the map is ready', async () => {
+  const context = await browser.newContext(PHONE);
+  await seedSession(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  let polls = 0;
+  const api = await mockApi(page, { routes: {
+    'POST /audits/a1/map': () => [409, { error: 'building' }],
+    'GET /audits/a1': (b, s) => {
+      polls += 1;
+      if (polls < 3) return [200, { status: polls === 1 ? 'interview' : 'building', question: null, map: null }];
+      return [200, { status: 'done', question: null, map: s.mapData }];
+    },
+  } });
+  await page.clock.install();
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await page.getByRole('button', { name: 'Salta e crea la mappa' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Stiamo costruendo la mappa' }).waitFor();
+  await page.clock.runFor(3100);
+  await page.locator('[data-screen="map"] ol.audit-steps > li').first().waitFor();
+  assert.ok(api.calls.filter((c) => c.key === 'GET /audits/a1').length >= 3);
+  await context.close();
+});
+
+test('english page uses english strings', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await mockApi(page);
+  await page.goto(`${base}/en/where-ai-helps/`);
+  await page.getByRole('heading', { level: 1, name: 'Where does AI help?' }).waitFor();
+  await page.getByLabel('Your work email').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+  await context.close();
+});

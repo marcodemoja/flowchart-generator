@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dove serve l'AI? | DM Solutions</title>
+<meta name="description" content="Descrivi un processo di lavoro in circa dieci minuti e ricevi la mappa del processo: dove servono regole software, dove l'AI, dove una persona.">
+<meta name="theme-color" content="#0C1626">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/atkinson-hyperlegible-next-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/css/site.css">
+<link rel="stylesheet" href="/assets/audit/audit.css">
+<link rel="alternate" hreflang="it" href="https://marcodemoja.github.io/it/dove-serve-ai/">
+<link rel="alternate" hreflang="en" href="https://marcodemoja.github.io/en/where-ai-helps/">
+<script>
+  // apiBase is set at deploy time (the audit service URL).
+  window.AUDIT_CONFIG = {apiBase: "", lang: "it", partnerParam: "p"};
+</script>
+<script src="/assets/audit/strings.it.js" defer></script>
+<script src="/assets/audit/api.js" defer></script>
+<script src="/assets/audit/render.js" defer></script>
+<script src="/assets/audit/flow.js" defer></script>
+</head>
+<body class="audit">
+<header class="audit-top">
+  <a class="brand" href="/it/"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="9" width="8" height="8" fill="#8CC8FF"/><path d="M13 7l5 6-5 6-5-6z" fill="#FFC65C"/><circle cx="22" cy="13" r="3.6" fill="#FF9FBF"/></svg>DM Solutions</a>
+  <a class="btn lang" href="/en/where-ai-helps/" hreflang="en" lang="en" aria-label="English">EN</a>
+</header>
+
+<main class="audit-main" id="audit">
+
+<!-- ===== start ===== -->
+<section data-screen="start">
+  <h1 tabindex="-1">Dove serve l'AI?</h1>
+  <p class="audit-lead">Descrivi un processo di lavoro in circa dieci minuti. Ricevi la <strong>mappa del processo</strong>: per ogni passaggio, se conviene affidarlo a regole software, all'AI o a una persona, con le ore che puoi liberare e la dimensione dell'intervento.</p>
+
+  <section class="audit-block">
+    <h2>Cosa ricevi</h2>
+    <ul class="audit-plain-list">
+      <li>La mappa dei passaggi, ognuno con il suo ruolo: regole software, AI o persona.</li>
+      <li>Dove serve, il controllo previsto: regole software o revisione umana.</li>
+      <li>Una stima delle ore al mese, oggi e dopo, con le cifre da cui nasce.</li>
+      <li>La dimensione dell'intervento, e cosa conviene acquistare o costruire.</li>
+      <li>Se vuoi, il rapporto in PDF alla tua email.</li>
+    </ul>
+    <p><strong>Ti servono circa 10 minuti:</strong> una breve descrizione, da 6 a 10 domande, un esempio facoltativo.</p>
+  </section>
+
+  <section class="audit-block" data-example hidden>
+    <h2>Un esempio di mappa</h2>
+    <p>Una mappa completa per le richieste di preventivo. È un esempio fisso: non usa l'AI.</p>
+    <div class="audit-scene" data-example-scene></div>
+    <div data-example-list></div>
+  </section>
+
+  <p class="audit-notice" data-t="estimate_notice"></p>
+
+  <!-- REVIEW: privacy copy needs a qualified check before launch -->
+  <section class="audit-block audit-privacy">
+    <h2>I tuoi dati</h2>
+    <ul class="audit-plain-list">
+      <li>Salviamo la tua email, le tue risposte e la mappa.</li>
+      <li>Il testo che scrivi viene elaborato da un fornitore di AI, per fare le domande e costruire la mappa.</li>
+      <li>Se non chiedi il rapporto, cancelliamo tutto dopo 90 giorni.</li>
+      <li>Usiamo il tuo contatto per mandarti il rapporto e per un solo messaggio di follow-up.</li>
+      <li>Non incollare dati personali di altre persone, come nomi o recapiti di clienti.</li>
+    </ul>
+  </section>
+
+  <form class="audit-form audit-card" data-form="email" novalidate>
+    <h2>Inizia con la tua email</h2>
+    <p>Ti mandiamo un codice per confermarla. Non serve una password.</p>
+    <div class="audit-field">
+      <label for="audit-email">La tua email di lavoro</label>
+      <input id="audit-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="320" required>
+    </div>
+    <p class="audit-error" data-error role="alert" hidden></p>
+    <div class="audit-actions"><button class="btn pri" type="submit">Mandami il codice</button></div>
+  </form>
+</section>
+
+<!-- ===== code ===== -->
+<section data-screen="code" hidden>
+  <form class="audit-form" data-form="code" novalidate>
+    <h1 tabindex="-1">Controlla la tua email</h1>
+    <p data-code-sent-to></p>
+    <div class="audit-field">
+      <label for="audit-code">Codice di 6 cifre</label>
+      <input id="audit-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+    </div>
+    <p class="audit-error" data-error role="alert" hidden></p>
+    <p class="audit-info" data-info role="status" hidden></p>
+    <div class="audit-actions">
+      <button class="btn pri" type="submit">Conferma il codice</button>
+      <button class="btn" type="button" data-action="resend">Mandami un altro codice</button>
+      <button class="btn" type="button" data-action="change-email">Cambia email</button>
+    </div>
+  </form>
+</section>
+
+<!-- ===== process ===== -->
+<section data-screen="process" hidden>
+  <form class="audit-form" data-form="process" novalidate>
+    <h1 tabindex="-1">Quale processo vuoi analizzare?</h1>
+    <p>Scegli un esempio da cui partire, oppure scrivi tu. Racconta come funziona oggi: cosa arriva, chi lo lavora, con quali strumenti, dove si perde tempo.</p>
+    <div class="audit-chips" role="group" aria-labelledby="audit-chips-label">
+      <p id="audit-chips-label" class="audit-label">Esempi</p>
+      <button class="audit-chip" type="button" data-starter="Richieste di preventivo: ">Richieste di preventivo</button>
+      <button class="audit-chip" type="button" data-starter="Ordini via email: ">Ordini via email</button>
+      <button class="audit-chip" type="button" data-starter="Fatture dei fornitori: ">Fatture dei fornitori</button>
+      <button class="audit-chip" type="button" data-starter="Report mensili ai clienti: ">Report mensili ai clienti</button>
+      <button class="audit-chip" type="button" data-starter="Assistenza clienti: ">Assistenza clienti</button>
+      <button class="audit-chip" type="button" data-starter="Copiare dati tra sistemi: ">Copiare dati tra sistemi</button>
+    </div>
+    <div class="audit-field">
+      <label for="audit-process">Descrivi il processo</label>
+      <textarea id="audit-process" name="process_text" rows="7" maxlength="4000" required aria-describedby="audit-process-hint"></textarea>
+      <p class="audit-hint" id="audit-process-hint">Qualche frase basta. Non incollare dati personali di altre persone.</p>
+    </div>
+    <div class="audit-field">
+      <label for="audit-sector">Settore</label>
+      <input id="audit-sector" name="sector" type="text" maxlength="120" autocomplete="off" required aria-describedby="audit-sector-hint">
+      <p class="audit-hint" id="audit-sector-hint">Per esempio: distribuzione, servizi, manifattura.</p>
+    </div>
+    <div class="audit-field">
+      <label for="audit-size">Dimensione dell'azienda</label>
+      <select id="audit-size" name="size" required>
+        <option value="">Scegli</option>
+        <option value="1-9">1–9 persone</option>
+        <option value="10-49">10–49 persone</option>
+        <option value="50-249">50–249 persone</option>
+        <option value="250+">250 persone o più</option>
+      </select>
+    </div>
+    <p class="audit-error" data-error role="alert" hidden></p>
+    <div class="audit-actions"><button class="btn pri" type="submit">Inizia le domande</button></div>
+  </form>
+</section>
+
+<!-- ===== question ===== -->
+<section data-screen="question" hidden>
+  <form class="audit-form" data-form="question" novalidate>
+    <h1 tabindex="-1" data-question-progress>Domanda 1</h1>
+    <div data-question-control></div>
+    <p class="audit-error" data-error role="alert" hidden></p>
+    <div class="audit-actions">
+      <button class="btn pri" type="submit">Avanti</button>
+      <button class="btn" type="button" data-action="dont-know">Non lo so</button>
+    </div>
+  </form>
+</section>
+
+<!-- ===== example ===== -->
+<section data-screen="example" hidden>
+  <form class="audit-form" data-form="example" novalidate>
+    <h1 tabindex="-1">Aggiungi un esempio</h1>
+    <p>Facoltativo. Incolla il testo di una richiesta o di un'email tipica: aiuta a leggere meglio i passaggi. Prima togli nomi, recapiti e altri dati personali.</p>
+    <div class="audit-field">
+      <label for="audit-example">Testo di esempio</label>
+      <textarea id="audit-example" name="example_text" rows="7" maxlength="6000"></textarea>
+    </div>
+    <p class="audit-error" data-error role="alert" hidden></p>
+    <div class="audit-actions">
+      <button class="btn pri" type="submit">Aggiungi e crea la mappa</button>
+      <button class="btn" type="button" data-action="skip-example">Salta e crea la mappa</button>
+    </div>
+  </form>
+</section>
+
+<!-- ===== building ===== -->
+<section data-screen="building" hidden>
+  <h1 tabindex="-1">Stiamo costruendo la mappa</h1>
+  <p role="status">Di solito serve meno di un minuto. Resta su questa pagina.</p>
+  <div class="audit-spinner" aria-hidden="true"></div>
+</section>
+
+<!-- ===== map ===== -->
+<section data-screen="map" hidden>
+  <h1 tabindex="-1">Mappa del processo</h1>
+  <div data-map-root></div>
+
+  <form class="audit-form audit-card" data-form="report" novalidate>
+    <h2>Ricevi il rapporto</h2>
+    <p data-report-to></p>
+    <div class="audit-field">
+      <label for="audit-name">Nome</label>
+      <input id="audit-name" name="name" type="text" autocomplete="name" maxlength="120" required>
+    </div>
+    <div class="audit-field">
+      <label for="audit-company">Azienda</label>
+      <input id="audit-company" name="company" type="text" autocomplete="organization" maxlength="120" required>
+    </div>
+    <!-- REVIEW: privacy copy needs a qualified check before launch -->
+    <div class="audit-check">
+      <input id="audit-consent" name="consent" type="checkbox" required>
+      <label for="audit-consent">Acconsento a ricevere il rapporto a questa email e un solo messaggio di follow-up da DM Solutions.</label>
+    </div>
+    <p class="audit-error" data-error role="alert" hidden></p>
+    <div class="audit-actions"><button class="btn pri" type="submit">Mandami il rapporto</button></div>
+  </form>
+</section>
+
+<!-- ===== sent ===== -->
+<section data-screen="sent" hidden>
+  <h1 tabindex="-1">Rapporto in arrivo</h1>
+  <p data-sent-to></p>
+  <div class="audit-actions">
+    <button class="btn" type="button" data-action="back-to-map">Torna alla mappa</button>
+    <button class="btn" type="button" data-action="restart">Analizza un altro processo</button>
+  </div>
+</section>
+
+<!-- ===== error states ===== -->
+<section data-screen="quota" hidden>
+  <h1 tabindex="-1">Hai già usato le tue analisi</h1>
+  <p>Con ogni email confermata puoi analizzare due processi. Se vuoi guardarne altri, parliamone: li vediamo insieme.</p>
+  <div class="audit-actions"><a class="btn pri" href="/it/#contact">Scrivici</a></div>
+</section>
+
+<section data-screen="daily_limit" hidden>
+  <h1 tabindex="-1">Per oggi abbiamo raggiunto il limite</h1>
+  <p>Lo strumento ha raggiunto il numero massimo di analisi per oggi. La tua analisi non è persa: riprova domani. Mandati il link per email, così lo ritrovi.</p>
+  <div class="audit-actions">
+    <a class="btn pri" data-mail-link href="#">Mandati il link per email</a>
+    <button class="btn" type="button" data-action="retry">Riprova</button>
+  </div>
+</section>
+
+<section data-screen="insufficient" hidden>
+  <h1 tabindex="-1">Servono più dettagli</h1>
+  <p>Dalle risposte non abbiamo abbastanza elementi per costruire una mappa affidabile, e non vogliamo inventare passaggi. Descrivi di nuovo il processo con più dettagli: cosa arriva, chi lo lavora, quanto tempo prende.</p>
+  <div class="audit-actions"><button class="btn pri" type="button" data-action="restart">Descrivi di nuovo il processo</button></div>
+</section>
+
+<section data-screen="ai_unavailable" hidden>
+  <h1 tabindex="-1">Il servizio AI non risponde</h1>
+  <p>La tua analisi non è persa e non conta nel tuo limite. Riprova tra qualche minuto.</p>
+  <div class="audit-actions"><button class="btn pri" type="button" data-action="retry">Riprova</button></div>
+</section>
+
+<section data-screen="error" hidden>
+  <h1 tabindex="-1">Qualcosa non ha funzionato</h1>
+  <p data-error-text></p>
+  <div class="audit-actions"><button class="btn pri" type="button" data-action="retry">Riprova</button></div>
+</section>
+
+<noscript><p class="audit-notice">Per usare lo strumento serve JavaScript attivo nel browser.</p></noscript>
+</main>
+</body>
+</html>

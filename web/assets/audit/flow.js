@@ -1,0 +1,534 @@
+// The visitor flow: one screen visible at a time inside <main>. Session data lives in
+// sessionStorage so a reload resumes the audit. All API and visitor text goes through textContent.
+(function () {
+  'use strict';
+
+  const cfg = window.AUDIT_CONFIG || {};
+  const LANG = cfg.lang === 'en' ? 'en' : 'it';
+  const S = window.AUDIT_STRINGS;
+  const R = window.AuditRender;
+  const api = window.AuditApi.create(cfg.apiBase || '');
+  const main = document.getElementById('audit');
+  const EXAMPLE_URL = '/assets/audit/example-map.json';
+  const POLL_MS = 3000;
+  const POLL_LIMIT_MS = 120000;
+
+  const K = { token: 'audit.token', id: 'audit.id', email: 'audit.email', partner: 'audit.partner', qn: 'audit.qn' };
+  const ss = {
+    get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, String(v)); } catch (e) { /* private mode: no resume */ } },
+    del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* ignore */ } },
+  };
+
+  const $ = (sel, root) => (root || main).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || main).querySelectorAll(sel));
+  const screen = (name) => $('[data-screen="' + name + '"]');
+  const form = (name) => $('[data-form="' + name + '"]');
+
+  let current = 'start';
+  let lastAction = null;   // what "Riprova" repeats
+  let scenes = [];         // mounted 3D scenes, destroyed on screen change
+  let pollTimer = null;
+  let currentQuestion = null;
+  let currentMap = null;
+
+  // --- screens ----------------------------------------------------------------------------------
+
+  function show(name, opts) {
+    if (pollTimer && name !== 'building') { clearTimeout(pollTimer); pollTimer = null; }
+    if (name !== current) destroyScenes();
+    $$('[data-screen]').forEach((s) => { s.hidden = s.getAttribute('data-screen') !== name; });
+    current = name;
+    if (!(opts && opts.noFocus)) {
+      const h = $('[data-screen="' + name + '"] h1');
+      if (h) h.focus();
+    }
+  }
+
+  function destroyScenes() {
+    scenes.forEach((s) => { try { s.destroy(); } catch (e) { /* ignore */ } });
+    scenes = [];
+  }
+
+  function mountScene(container, map) {
+    if (typeof window.mountScene !== 'function' || !container) return;
+    try {
+      scenes.push(window.mountScene(container, map, { mode: 'after', strings: S }));
+    } catch (e) {
+      container.textContent = '';  // the list below is always there
+    }
+  }
+
+  // --- errors and busy state --------------------------------------------------------------------
+
+  function setError(f, text) {
+    const p = $('[data-error]', f);
+    if (!p) return;
+    p.textContent = text || '';
+    p.hidden = !text;
+  }
+
+  function errorText(code) {
+    return S['err_' + code] || S.err_internal;
+  }
+
+  function invalid(f, input, text) {
+    setError(f, text);
+    if (input) {
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+    }
+    return false;
+  }
+
+  function clearInvalid(f) {
+    setError(f, '');
+    $$('[aria-invalid]', f).forEach((i) => i.removeAttribute('aria-invalid'));
+  }
+
+  // Runs one request with the screen's buttons disabled (no double submit).
+  async function busy(scope, fn) {
+    const buttons = $$('button', scope);
+    if (scope.getAttribute('aria-busy') === 'true') return undefined;
+    scope.setAttribute('aria-busy', 'true');
+    buttons.forEach((b) => { b.disabled = true; });
+    try {
+      return await fn();
+    } finally {
+      scope.removeAttribute('aria-busy');
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  // Errors that change screen; anything else is shown in the form.
+  function handle(err, f, retry) {
+    const code = (err && err.code) || 'internal';
+    if (retry) lastAction = retry;
+    if (code === 'session') {
+      clearSession();
+      show('start');
+      setError(form('email'), S.err_session);
+      return;
+    }
+    if (code === 'quota' || code === 'daily_limit' || code === 'insufficient' || code === 'ai_unavailable') {
+      show(code);
+      return;
+    }
+    if (code === 'not_found') {
+      ss.del(K.id); ss.del(K.qn);
+      show('process');
+      return;
+    }
+    if (f) { setError(f, errorText(code)); return; }
+    $('[data-error-text]').textContent = errorText(code);
+    show('error');
+  }
+
+  function clearSession() {
+    [K.token, K.id, K.qn].forEach(ss.del);
+  }
+
+  function token() { return ss.get(K.token); }
+  function auditId() { return ss.get(K.id); }
+
+  // --- start: email -----------------------------------------------------------------------------
+
+  form('email').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    clearInvalid(f);
+    const input = f.elements.email;
+    const email = input.value.trim();
+    if (!email || email.indexOf('@') < 1) return invalid(f, input, email ? S.err_invalid_email : S.need_email);
+    busy(f, async () => {
+      try {
+        await api.requestCode(email, LANG);
+        ss.set(K.email, email);
+        showCode(email);
+      } catch (err) {
+        handle(err, f);
+      }
+    });
+    return false;
+  });
+
+  function showCode(email) {
+    const f = form('code');
+    clearInvalid(f);
+    f.reset();
+    $('[data-info]', f).hidden = true;
+    $('[data-code-sent-to]').textContent = R.fmt(S.code_sent_to, { email });
+    show('code');
+  }
+
+  // --- code -------------------------------------------------------------------------------------
+
+  form('code').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    clearInvalid(f);
+    const input = f.elements.code;
+    const code = input.value.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code)) return invalid(f, input, S.need_code);
+    busy(f, async () => {
+      try {
+        const res = await api.verify(ss.get(K.email) || '', code, ss.get(K.partner));
+        ss.set(K.token, res.token);
+        if (res.audits_left === 0) { show('quota'); return; }
+        showProcess();
+      } catch (err) {
+        handle(err, f);
+      }
+    });
+    return false;
+  });
+
+  $('[data-action="resend"]', form('code')).addEventListener('click', () => {
+    const f = form('code');
+    clearInvalid(f);
+    busy(f, async () => {
+      try {
+        await api.requestCode(ss.get(K.email) || '', LANG);
+        const info = $('[data-info]', f);
+        info.textContent = S.code_resent;
+        info.hidden = false;
+      } catch (err) {
+        handle(err, f);
+      }
+    });
+  });
+
+  $('[data-action="change-email"]', form('code')).addEventListener('click', () => {
+    show('start', { noFocus: true });
+    form('email').elements.email.focus();
+  });
+
+  // --- process ----------------------------------------------------------------------------------
+
+  function showProcess() {
+    clearInvalid(form('process'));
+    show('process');
+  }
+
+  $$('[data-starter]', form('process')).forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const ta = form('process').elements.process_text;
+      const starter = chip.getAttribute('data-starter');
+      if (!ta.value.trim() || $$('[data-starter]').some((c) => ta.value === c.getAttribute('data-starter'))) {
+        ta.value = starter;
+      }
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+
+  form('process').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    clearInvalid(f);
+    const text = f.elements.process_text.value.trim();
+    const sector = f.elements.sector.value.trim();
+    const size = f.elements.size.value;
+    if (text.length < 20) return invalid(f, f.elements.process_text, S.need_process);
+    if (!sector) return invalid(f, f.elements.sector, S.need_sector);
+    if (!size) return invalid(f, f.elements.size, S.need_size);
+    const run = () => busy(f, async () => {
+      try {
+        const res = await api.createAudit(token(), { process_text: text, sector, size, lang: LANG });
+        ss.set(K.id, res.audit_id);
+        ss.set(K.qn, 1);
+        if (res.question) showQuestion(res.question, 1);
+        else showExample();
+      } catch (err) {
+        handle(err, f, () => { showProcess(); run(); });
+      }
+    });
+    run();
+    return false;
+  });
+
+  // --- question ---------------------------------------------------------------------------------
+
+  function showQuestion(q, n) {
+    currentQuestion = q;
+    const f = form('question');
+    clearInvalid(f);
+    $('[data-question-progress]', f).textContent = R.fmt(S.question_progress, { n });
+    const box = $('[data-question-control]', f);
+    box.textContent = '';
+    const id = 'audit-answer';
+    if (q.input === 'choice') {
+      const fs = document.createElement('fieldset');
+      fs.className = 'audit-choice';
+      const legend = document.createElement('legend');
+      legend.textContent = q.text;
+      fs.appendChild(legend);
+      (q.options || []).forEach((opt, i) => {
+        const row = document.createElement('div');
+        row.className = 'audit-check';
+        const input = document.createElement('input');
+        input.type = 'radio';
+        input.name = 'answer';
+        input.id = id + '-' + i;
+        input.value = opt;
+        const label = document.createElement('label');
+        label.htmlFor = input.id;
+        label.textContent = opt;
+        row.appendChild(input);
+        row.appendChild(label);
+        fs.appendChild(row);
+      });
+      box.appendChild(fs);
+    } else {
+      const field = document.createElement('div');
+      field.className = 'audit-field';
+      const label = document.createElement('label');
+      label.htmlFor = id;
+      label.className = 'audit-question';
+      label.textContent = q.text;
+      field.appendChild(label);
+      let input;
+      if (q.input === 'number') {
+        input = document.createElement('input');
+        input.type = 'number';
+        input.setAttribute('inputmode', 'decimal');
+        input.min = '0';
+        input.step = 'any';
+        const hint = document.createElement('p');
+        hint.className = 'audit-hint';
+        hint.id = id + '-hint';
+        hint.textContent = S.number_hint;
+        input.setAttribute('aria-describedby', hint.id);
+        field.appendChild(input);
+        field.appendChild(hint);
+      } else {
+        input = document.createElement('textarea');
+        input.rows = 4;
+        input.maxLength = 2000;
+        field.appendChild(input);
+      }
+      input.id = id;
+      input.name = 'answer';
+      box.appendChild(field);
+    }
+    show('question');
+  }
+
+  function readAnswer(f) {
+    if (currentQuestion && currentQuestion.input === 'choice') {
+      const checked = $('input[name="answer"]:checked', f);
+      return checked ? checked.value : '';
+    }
+    const input = $('[name="answer"]', f);
+    return input ? input.value.trim() : '';
+  }
+
+  function sendAnswer(answer) {
+    const f = form('question');
+    clearInvalid(f);
+    const run = () => busy(f, async () => {
+      try {
+        const res = await api.answer(token(), auditId(), answer);
+        const n = Number(ss.get(K.qn) || 1) + 1;
+        ss.set(K.qn, n);
+        if (res && res.question) showQuestion(res.question, n);
+        else showExample();
+      } catch (err) {
+        if (err && err.code === 'no_question') { restore(); return; }
+        handle(err, f, () => { show('question'); run(); });
+      }
+    });
+    run();
+  }
+
+  form('question').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    const answer = readAnswer(f);
+    if (!answer) {
+      const first = $('[name="answer"]', f);
+      return invalid(f, first, S.need_answer);
+    }
+    sendAnswer(answer);
+    return false;
+  });
+
+  $('[data-action="dont-know"]', form('question')).addEventListener('click', () => sendAnswer(S.dont_know_value));
+
+  // --- example ----------------------------------------------------------------------------------
+
+  function showExample() {
+    clearInvalid(form('example'));
+    show('example');
+  }
+
+  form('example').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    clearInvalid(f);
+    const text = f.elements.example_text.value.trim();
+    busy(f, async () => {
+      if (text) {
+        try {
+          await api.example(token(), auditId(), text);
+        } catch (err) {
+          if (!(err && err.code === 'map_built')) { handle(err, f); return; }
+        }
+      }
+      buildMap();
+    });
+    return false;
+  });
+
+  $('[data-action="skip-example"]', form('example')).addEventListener('click', () => buildMap());
+
+  // --- building and polling ---------------------------------------------------------------------
+
+  async function buildMap() {
+    lastAction = buildMap;
+    show('building');
+    try {
+      const m = await api.buildMap(token(), auditId());
+      showMap(m);
+    } catch (err) {
+      if (err && err.code === 'building') { poll(Date.now()); return; }
+      if (err && err.code === 'no_question') { restore(); return; }
+      handle(err, null, buildMap);
+    }
+  }
+
+  // Another request is building this map: read the audit every 3 s for up to 2 minutes.
+  function poll(started) {
+    pollTimer = setTimeout(async () => {
+      pollTimer = null;
+      if (current !== 'building') return;
+      try {
+        const res = await api.getAudit(token(), auditId());
+        if (current !== 'building') return;
+        if (res.map) { showMap(res.map); return; }
+        if (res.status === 'building' && Date.now() - started < POLL_LIMIT_MS) { poll(started); return; }
+        lastAction = buildMap;
+        show('ai_unavailable');  // the other build stopped or took too long: offer a retry
+      } catch (err) {
+        handle(err, null, buildMap);
+      }
+    }, POLL_MS);
+  }
+
+  // --- map and report ---------------------------------------------------------------------------
+
+  function showMap(m) {
+    currentMap = m;
+    destroyScenes();
+    const root = $('[data-map-root]');
+    const sceneBox = R.renderResult(root, m, S);
+    const f = form('report');
+    clearInvalid(f);
+    $('[data-report-to]', f).textContent = R.fmt(S.report_to, { email: ss.get(K.email) || '' });
+    show('map');
+    mountScene(sceneBox, m);
+  }
+
+  form('report').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    clearInvalid(f);
+    const name = f.elements.name.value.trim();
+    const company = f.elements.company.value.trim();
+    if (!name) return invalid(f, f.elements.name, S.need_name);
+    if (!company) return invalid(f, f.elements.company, S.need_company);
+    if (!f.elements.consent.checked) return invalid(f, f.elements.consent, S.need_consent);
+    busy(f, async () => {
+      try {
+        await api.report(token(), auditId(), name, company);
+        $('[data-sent-to]').textContent = R.fmt(S.sent_to, { email: ss.get(K.email) || '' });
+        show('sent');
+      } catch (err) {
+        handle(err, f);
+      }
+    });
+    return false;
+  });
+
+  // --- shared actions ---------------------------------------------------------------------------
+
+  $$('[data-action="restart"]').forEach((b) => b.addEventListener('click', () => {
+    ss.del(K.id); ss.del(K.qn);
+    currentMap = null;
+    form('process').reset();
+    form('example').reset();
+    form('report').reset();
+    if (token()) showProcess();
+    else show('start');
+  }));
+
+  $$('[data-action="retry"]').forEach((b) => b.addEventListener('click', () => {
+    const action = lastAction || restore;
+    busy(b.closest('[data-screen]'), async () => { await action(); });
+  }));
+
+  $('[data-action="back-to-map"]').addEventListener('click', () => {
+    if (currentMap) showMap(currentMap);
+  });
+
+  function setMailLink() {
+    const a = $('[data-mail-link]');
+    if (!a) return;
+    const url = location.origin + location.pathname;
+    a.href = 'mailto:' + encodeURIComponent(ss.get(K.email) || '') +
+      '?subject=' + encodeURIComponent(S.mail_link_subject) + '&body=' + encodeURIComponent(url);
+  }
+
+  // --- restore ----------------------------------------------------------------------------------
+
+  // Resume from sessionStorage: pending question, finished map, a build in progress, or the next step.
+  async function restore() {
+    if (!token()) { show('start'); return; }
+    if (!auditId()) { showProcess(); return; }
+    try {
+      const res = await api.getAudit(token(), auditId());
+      if (res.map) showMap(res.map);
+      else if (res.question) showQuestion(res.question, Number(ss.get(K.qn) || 1));
+      else if (res.status === 'building') { show('building'); poll(Date.now()); }
+      else showExample();
+    } catch (err) {
+      handle(err, null, restore);
+    }
+  }
+
+  // --- example map on the start page ------------------------------------------------------------
+
+  async function loadExample() {
+    const box = $('[data-example]');
+    if (!box) return;
+    try {
+      const res = await fetch(EXAMPLE_URL);
+      if (!res.ok) return;
+      const json = await res.json();
+      const m = json && json[LANG] && json[LANG].steps ? json[LANG] : json;
+      if (!m || !Array.isArray(m.steps)) return;
+      R.renderMap($('[data-example-list]', box), m, S);
+      box.hidden = false;
+      if (current === 'start') mountScene($('[data-example-scene]', box), m);
+    } catch (e) {
+      /* no example: the page works without it */
+    }
+  }
+
+  // --- boot -------------------------------------------------------------------------------------
+
+  function boot() {
+    $$('[data-t]').forEach((node) => {
+      const key = node.getAttribute('data-t');
+      if (S[key]) node.textContent = S[key];
+    });
+    const partner = new URLSearchParams(location.search).get(cfg.partnerParam || 'p');
+    if (partner && /^[A-Za-z0-9_-]{1,64}$/.test(partner)) ss.set(K.partner, partner);
+    setMailLink();
+    show('start', { noFocus: true });
+    if (token()) restore();
+    else loadExample();
+  }
+
+  boot();
+})();
