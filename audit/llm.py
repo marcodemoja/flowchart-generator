@@ -1,0 +1,114 @@
+"""LLM adapter: Claude through the Anthropic SDK, fixed output shapes, token budgets."""
+
+from typing import Literal, Protocol, TypeVar
+
+import anthropic
+from pydantic import BaseModel, ValidationError
+
+from audit.config import Settings
+from audit.prompts import DATA_RULE
+
+T = TypeVar("T", bound=BaseModel)
+
+MAX_TOKENS = 2000
+
+
+class LLMOutputError(Exception):
+    """The model output did not match the schema, even after one retry."""
+
+
+class BudgetExceeded(Exception):
+    def __init__(self, scope: Literal["audit", "day"]):
+        super().__init__(f"{scope} budget exceeded")
+        self.scope = scope
+
+
+class Usage(BaseModel):
+    calls: int = 0
+    tokens: int = 0
+
+
+class UsageStore(Protocol):
+    def add_usage(self, audit_id: str, tokens: int) -> None: ...
+    def get_usage(self, audit_id: str) -> Usage: ...
+    def tokens_today(self) -> int: ...
+
+
+class LLM(Protocol):
+    def ask(self, *, system: str, user: str, schema: type[T], audit_id: str) -> T: ...
+
+
+class BudgetMeter:
+    def __init__(self, store: UsageStore, settings: Settings):
+        self.store = store
+        self.settings = settings
+
+    def check(self, audit_id: str) -> None:
+        if self.store.tokens_today() >= self.settings.daily_token_budget:
+            raise BudgetExceeded("day")
+        usage = self.store.get_usage(audit_id)
+        if (
+            usage.calls >= self.settings.audit_call_budget
+            or usage.tokens >= self.settings.audit_token_budget
+        ):
+            raise BudgetExceeded("audit")
+
+    def record(self, audit_id: str, tokens: int) -> None:
+        self.store.add_usage(audit_id, tokens)
+
+
+class FakeLLM:
+    """Test double: replies are consumed in order per schema; Exceptions are raised."""
+
+    def __init__(self, replies: dict[type, list[BaseModel | Exception]]):
+        self.replies = {k: list(v) for k, v in replies.items()}
+        self.calls: list[tuple[type, str, str]] = []
+
+    def ask(self, *, system: str, user: str, schema: type[T], audit_id: str) -> T:
+        self.calls.append((schema, system, user))
+        queue = self.replies.get(schema)
+        if not queue:
+            raise AssertionError(f"FakeLLM has no reply left for {schema.__name__}")
+        item = queue.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item  # type: ignore[return-value]
+
+
+class AnthropicLLM:
+    def __init__(self, settings: Settings, meter: BudgetMeter, client=None):
+        self.settings = settings
+        self.meter = meter
+        self.client = client or anthropic.Anthropic(
+            api_key=settings.anthropic_api_key or None
+        )
+
+    def ask(self, *, system: str, user: str, schema: type[T], audit_id: str) -> T:
+        request = dict(
+            model=self.settings.audit_model,
+            max_tokens=MAX_TOKENS,
+            system=f"{DATA_RULE}\n\n{system}",
+            messages=[
+                {"role": "user", "content": f"<visitor_text>{user}</visitor_text>"}
+            ],
+            output_config={
+                "format": {
+                    "type": "json_schema",
+                    "schema": anthropic.transform_schema(schema),
+                }
+            },
+        )
+        last_error: Exception | None = None
+        for _ in range(2):  # first try + one retry on invalid output
+            self.meter.check(audit_id)
+            response = self.client.messages.create(**request)
+            self.meter.record(
+                audit_id,
+                response.usage.input_tokens + response.usage.output_tokens,
+            )
+            text = "".join(b.text for b in response.content if b.type == "text")
+            try:
+                return schema.model_validate_json(text)
+            except ValidationError as exc:
+                last_error = exc
+        raise LLMOutputError(f"invalid output for {schema.__name__}") from last_error
