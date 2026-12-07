@@ -3,9 +3,24 @@
 A small FastAPI service that interviews a visitor about one business process and builds an AI process map.
 Roles come from a fixed rule table and numbers from code; the AI only reads and writes text.
 
+## Run locally
+
+    python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+    SESSION_SECRET=dev ADMIN_TOKEN=dev JOBS_TOKEN=dev PUBLIC_BASE_URL=http://localhost:8000 \
+      SITE_BASE_URL=http://localhost:5173 NOTIFY_EMAIL=owner@example.com ANTHROPIC_API_KEY=... \
+      .venv/bin/uvicorn audit.api:create_app --factory --reload --port 8000
+
+With `DATABASE_URL` empty the service uses an in-memory store (data is lost on restart).
+
 ## Tests
 
     .venv/bin/pytest -q
+    TEST_DATABASE_URL=postgresql://... .venv/bin/pytest -q    # also runs the Postgres variants (throwaway database)
+    node --test web/tests/*.js                                # browser smoke and layout tests (needs Playwright)
+
+The smoke test loads three.js from the site repository, which is not in this repo. It looks for
+`../marcodemoja.github.io/assets/js/three.min.js` by default (in this environment
+`/home/user/marcodemoja.github.io/assets/js/three.min.js`); set `SITE_THREE=/path/to/three.min.js` to use another file.
 
 ## Environment variables (`audit/config.py`)
 
@@ -22,3 +37,45 @@ Optional: `DATABASE_URL` (empty = in-memory store, dev only), `ANTHROPIC_API_KEY
   Run uvicorn with `--no-access-log` in production:
 
       uvicorn --factory audit.api:create_app --no-access-log
+
+## Deploy (Marco)
+
+The Docker image is described by `Dockerfile` (not yet built or run in the environment where it was written:
+build it once with `docker build -t audit .` before the first deploy).
+
+1. Create a Neon database and copy its connection string. The schema (`audit/schema.sql`) is applied
+   automatically on startup by `PgStore.apply_schema`; there is nothing to run by hand.
+2. In Render, create a Blueprint from `render.yaml`: one Docker web service `dove-serve-ai-api`, region Frankfurt,
+   health check `/health`. The plan is `starter`: the free plan sleeps after about 15 minutes without traffic,
+   which would break a live interview.
+3. Set the variables (all are `sync: false`: they are typed in Render, never committed). Required:
+   `SESSION_SECRET`, `PUBLIC_BASE_URL` (the service's own URL), `SITE_BASE_URL`, `NOTIFY_EMAIL`, `ADMIN_TOKEN`,
+   `JOBS_TOKEN`. Needed in practice: `DATABASE_URL`, `ANTHROPIC_API_KEY`, `ALLOWED_ORIGINS` (JSON list that
+   includes the site origin), the `SMTP_*` variables and `MAIL_FROM`. Optional: `AUDIT_MODEL`, `PARTNERS`,
+   `AUDITS_PER_EMAIL`, `MAX_QUESTIONS` and the budgets (`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`,
+   `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`).
+4. Schedule the daily cleanup: `POST /jobs/cleanup` with the header `X-Jobs-Token: <JOBS_TOKEN>`. A GitHub
+   Actions workflow with a `schedule` cron that calls it with `curl` works (keep the token in a repository secret,
+   as the CRM's wake-up workflow does).
+5. Check `GET /health` returns `{"ok":true}`.
+
+## Site hand-off
+
+The visitor pages live in this repo under `web/` and are copied into the site repository. This is a separate
+branch in the site repository and is done only when Marco asks.
+
+1. Copy `web/it/dove-serve-ai`, `web/en/where-ai-helps` and `web/assets/audit` into the site's source.
+2. Set `AUDIT_CONFIG.apiBase` to the Render service URL.
+3. Add the site origin to `ALLOWED_ORIGINS` on the service.
+4. Add the menu link and the Portfolio plate.
+
+## Open points before launch
+
+- Italian and English copy review (Marco).
+- Privacy notice and consent wording, to be checked by a qualified person. Retention of 12 months with a report
+  and 90 days without is a proposal, not a decision.
+- The English page name (`where-ai-helps` is provisional).
+- A real process for the third paper-test map.
+- SMTP sender: which address and domain send the report mail.
+- Partner codes: which partners and how many audits each (`PARTNERS`).
+- Budgets (`MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `AUDIT_*`, `DAILY_TOKEN_BUDGET`) to tune after the first real audits.

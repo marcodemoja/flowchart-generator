@@ -18,5 +18,8 @@ dev = ["pytest", "httpx"]
 [tool.setuptools]
 packages = ["audit"]
 
+[tool.setuptools.package-data]
+audit = ["schema.sql", "templates/*.html", "data/*.txt"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
