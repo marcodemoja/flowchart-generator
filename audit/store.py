@@ -21,7 +21,7 @@ from audit.schemas import ProcessMap
 
 Clock = Callable[[], datetime]
 
-BUILD_STALE_AFTER = timedelta(minutes=15)  # > worst-case build: 6 calls x (90 s timeout x 2 tries)
+BUILD_STALE_AFTER = timedelta(minutes=20)  # > worst-case build: 6 calls x 2 tries x 90 s = 18 min
 CODE_RETENTION = timedelta(days=2)
 
 
@@ -62,6 +62,7 @@ class ReportRequest:
     name: str
     company: str
     token: str
+    notified: bool = False  # the owner has been mailed about this audit's report request
 
 
 @dataclass
@@ -101,6 +102,8 @@ class Store(Protocol):
     def report_request_by_token(self, token: str) -> ReportRequest | None: ...
     def report_request_for_audit(self, audit_id: str) -> ReportRequest | None: ...  # the first one
     def bump_report_sends(self, audit_id: str) -> int: ...  # +1 on the first request; 0 if none
+    def unbump_report_sends(self, audit_id: str) -> None: ...  # undo one failed send
+    def mark_report_notified(self, audit_id: str) -> None: ...
     def add_usage(self, audit_id: str, tokens: int) -> None: ...
     def get_usage(self, audit_id: str) -> Usage: ...
     def tokens_today(self) -> int: ...
@@ -288,7 +291,7 @@ class MemoryStore:
 
     @staticmethod
     def _request(r: dict) -> ReportRequest:
-        return ReportRequest(r["audit_id"], r["name"], r["company"], r["token"])
+        return ReportRequest(r["audit_id"], r["name"], r["company"], r["token"], r.get("notified", False))
 
     def report_request_by_token(self, token):
         with self._lock:
@@ -305,6 +308,18 @@ class MemoryStore:
                 return 0
             r["sends"] += 1
             return r["sends"]
+
+    def unbump_report_sends(self, audit_id):
+        with self._lock:
+            r = next((r for r in self._reports if r["audit_id"] == audit_id), None)
+            if r is not None and r["sends"] > 0:
+                r["sends"] -= 1
+
+    def mark_report_notified(self, audit_id):
+        with self._lock:
+            r = next((r for r in self._reports if r["audit_id"] == audit_id), None)
+            if r is not None:
+                r["notified"] = True
 
     # usage
     def add_usage(self, audit_id, tokens):
@@ -546,7 +561,7 @@ class PgStore:
 
     def report_request_by_token(self, token):
         r = self._one(
-            "SELECT audit_id, name, company, token FROM report_requests WHERE token = %s", (token,)
+            "SELECT audit_id, name, company, token, notified FROM report_requests WHERE token = %s", (token,)
         )
         return ReportRequest(*r) if r else None
 
@@ -559,9 +574,23 @@ class PgStore:
         )
         return row[0] if row else 0
 
+    def unbump_report_sends(self, audit_id):
+        self._exec(
+            "UPDATE report_requests SET sends = GREATEST(sends - 1, 0) WHERE id = ("
+            " SELECT id FROM report_requests WHERE audit_id = %s ORDER BY created_at, id LIMIT 1)",
+            (audit_id,),
+        )
+
+    def mark_report_notified(self, audit_id):
+        self._exec(
+            "UPDATE report_requests SET notified = TRUE WHERE id = ("
+            " SELECT id FROM report_requests WHERE audit_id = %s ORDER BY created_at, id LIMIT 1)",
+            (audit_id,),
+        )
+
     def report_request_for_audit(self, audit_id):
         r = self._one(
-            "SELECT audit_id, name, company, token FROM report_requests WHERE audit_id = %s"
+            "SELECT audit_id, name, company, token, notified FROM report_requests WHERE audit_id = %s"
             " ORDER BY created_at, id LIMIT 1",
             (audit_id,),
         )

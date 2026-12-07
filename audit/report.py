@@ -99,15 +99,23 @@ def _num(v) -> int:
 
 
 def hour_lines(lang, n) -> list[str]:
-    """Hours today and after, never "0 hours": below 1 hour says "less than 1 hour" (same rule as
-    render.js hourLines)."""
-    today = (t(lang, "n_hours_today_lt1") if n.hours_today < 1
-             else t(lang, "n_hours_today", n=_num(n.hours_today)))
+    """Hours today and after, never "0 hours": below 1 hour says "less than 1 hour"; a displayed 1 is
+    singular; low and high that round alike show one value (same rule as render.js hourLines)."""
+    if n.hours_today < 1:
+        today = t(lang, "n_hours_today_lt1")
+    elif _num(n.hours_today) == 1:
+        today = t(lang, "n_hours_today_one")
+    else:
+        today = t(lang, "n_hours_today", n=_num(n.hours_today))
     low, high = n.hours_after_expected, n.hours_after_cautious
     if high < 1:
         after = t(lang, "n_hours_after_lt1")
     elif low < 1:
-        after = t(lang, "n_hours_after_upto", high=_num(high))
+        after = t(lang, "n_hours_after_upto_one" if _num(high) == 1 else "n_hours_after_upto",
+                  high=_num(high))
+    elif _num(low) == _num(high):
+        after = t(lang, "n_hours_after_about_one" if _num(high) == 1 else "n_hours_after_about",
+                  n=_num(high))
     else:
         after = t(lang, "n_hours_after", high=_num(high), low=_num(low))
     return [today, after]

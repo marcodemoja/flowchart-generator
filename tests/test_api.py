@@ -797,6 +797,46 @@ def test_report_mail_failure_returns_502_and_keeps_request(client, llm, mailer, 
     assert client.get(f"/reports/{req.token}").status_code == 200
 
 
+def test_owner_notified_once_after_first_successful_visitor_mail(client, llm, mailer, store, cfg):
+    token = login(client, mailer)
+    audit_id = built_audit(client, llm, token)
+    body = {"name": "Ana", "company": "Acme", "consent": True}
+    before = len(mailer.sent)
+    mailer.fail = True
+    assert client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token)).status_code == 502
+    mailer.fail = False
+    assert len(mailer.sent) == before  # nobody was mailed, the owner neither
+    assert store.bump_report_sends(audit_id) == 1  # the failed attempt did not count
+    store.unbump_report_sends(audit_id)
+    assert client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token)).status_code == 202
+    assert client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token)).status_code == 202
+    sent = [m["to"] for m in mailer.sent[before:]]
+    assert sent.count(cfg.notify_email) == 1
+    assert sent.count("ana@acme.it") == 2
+    assert store.report_request_for_audit(audit_id).notified is True
+
+
+def test_owner_mail_failure_keeps_flag_false_and_is_retried(client, llm, mailer, store, cfg):
+    token = login(client, mailer)
+    audit_id = built_audit(client, llm, token)
+    body = {"name": "Ana", "company": "Acme", "consent": True}
+    real = mailer.send
+
+    def owner_down(**kw):
+        if kw["to"] == cfg.notify_email:
+            raise OSError("smtp down")
+        real(**kw)
+
+    mailer.send = owner_down
+    assert client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token)).status_code == 202
+    assert store.report_request_for_audit(audit_id).notified is False
+    mailer.send = real
+    before = len(mailer.sent)
+    assert client.post(f"/audits/{audit_id}/report", json=body, headers=auth(token)).status_code == 202
+    assert [m["to"] for m in mailer.sent[before:]].count(cfg.notify_email) == 1
+    assert store.report_request_for_audit(audit_id).notified is True
+
+
 # --- admin and jobs -----------------------------------------------------------------------------
 
 def test_admin_requires_token(client, llm, mailer):

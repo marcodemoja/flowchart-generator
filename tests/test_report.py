@@ -257,6 +257,23 @@ def test_expected_hours_below_one_give_an_upper_bound(settings):
     assert escape("Con l'AI: tra 1 e 3 ore al mese") in html_for(m, f, settings)
 
 
+@pytest.mark.parametrize("lang,today,after", [
+    ("it", "Ore al mese oggi: 1 ora", "Con l'AI: circa 3 ore al mese"),
+    ("en", "Hours per month today: 1 hour", "With AI: about 3 hours per month"),
+])
+def test_hours_singular_and_single_value(settings, lang, today, after):
+    m, f = make(lang=lang)
+    m = _with_hours(m, today=1.2, expected=2.6, cautious=3.4)
+    html = html_for(m, f, settings)
+    assert escape(today) in html and escape(after) in html
+
+
+def test_hours_upto_one_is_singular(settings):
+    m, f = make()
+    m = _with_hours(m, today=10.2, expected=0.4, cautious=1.2)
+    assert escape("Con l'AI: fino a 1 ora al mese") in html_for(m, f, settings)
+
+
 def test_report_table_has_quote_column_escaped(settings):
     steps = steps_b()
     steps[1] = steps[1].model_copy(update={"quote": "<b>guardiamo il listino</b>"})

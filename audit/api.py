@@ -399,9 +399,10 @@ def create_app(
                 attachments=[("report.pdf", pdf, "application/pdf")],
             )
         except Exception as exc:
+            store.unbump_report_sends(audit_id)  # the counter counts successful sends only
             log.error("report mail failed, audit %s: %s", audit_id, type(exc).__name__)
             raise ApiError(502, "mail_failed") from None
-        if not first:  # the owner hears about a report request once
+        if req is not None and req.notified:  # the owner hears about a report request once
             return Response(status_code=202)
         try:
             mailer.send(
@@ -411,6 +412,7 @@ def create_app(
                        link=link, finding=m.main_finding),
                 attachments=[("report.pdf", pdf, "application/pdf")],
             )
+            store.mark_report_notified(audit_id)
         except Exception as exc:  # the visitor has the report; the request is in the admin list
             log.error("report notification failed, audit %s: %s", audit_id, type(exc).__name__)
         return Response(status_code=202)

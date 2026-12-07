@@ -90,14 +90,19 @@
     return Math.round(v);
   }
 
-  // Hours today and after, never "0 hours" (same rule as report.hour_lines).
+  // Hours today and after, never "0 hours" (singular 1, single value when alike; same rule as report.hour_lines).
   function hourLines(n, S) {
-    const today = n.hours_today < 1 ? S.n_hours_today_lt1 : fmt(S.n_hours_today, { n: pyRound(n.hours_today) });
+    let today;
+    if (n.hours_today < 1) today = S.n_hours_today_lt1;
+    else if (pyRound(n.hours_today) === 1) today = S.n_hours_today_one;
+    else today = fmt(S.n_hours_today, { n: pyRound(n.hours_today) });
     const low = n.hours_after_expected, high = n.hours_after_cautious;
     let after;
     if (high < 1) after = S.n_hours_after_lt1;
-    else if (low < 1) after = fmt(S.n_hours_after_upto, { high: pyRound(high) });
-    else after = fmt(S.n_hours_after, { low: pyRound(low), high: pyRound(high) });
+    else if (low < 1) after = pyRound(high) === 1 ? S.n_hours_after_upto_one : fmt(S.n_hours_after_upto, { high: pyRound(high) });
+    else if (pyRound(low) === pyRound(high)) {
+      after = pyRound(high) === 1 ? S.n_hours_after_about_one : fmt(S.n_hours_after_about, { n: pyRound(high) });
+    } else after = fmt(S.n_hours_after, { low: pyRound(low), high: pyRound(high) });
     return [today, after];
   }
 

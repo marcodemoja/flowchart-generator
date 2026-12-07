@@ -187,6 +187,21 @@ def test_report_request_and_token_lookup(store):
     assert store.audit_by_report_token("tok") is not None  # still usable after the error
 
 
+def test_report_notified_flag_and_unbump(store):
+    store.create_audit(make_state(), "a@b.it", None)
+    assert store.bump_report_sends("a1") == 0  # no request yet
+    store.unbump_report_sends("a1")  # harmless without a request
+    store.save_report_request("a1", "Ana", "Acme", "tok")
+    assert store.report_request_for_audit("a1").notified is False
+    assert store.bump_report_sends("a1") == 1
+    assert store.bump_report_sends("a1") == 2
+    store.unbump_report_sends("a1")
+    assert store.bump_report_sends("a1") == 2
+    store.mark_report_notified("a1")
+    assert store.report_request_for_audit("a1").notified is True
+    assert store.report_request_by_token("tok").notified is True
+
+
 def test_report_request_lookup_by_token_and_audit(store, clock):
     store.create_audit(make_state(), "a@b.it", None)
     assert store.report_request_for_audit("a1") is None
@@ -246,11 +261,11 @@ def test_codes_kept_until_two_days_old(store, clock):
 def test_stale_building_claim_can_be_taken_over(store, clock):
     store.create_audit(make_state(), "a@b.it", None)
     assert store.claim_map_build("a1") is True
-    later(clock, minutes=14)
+    later(clock, minutes=19)
     assert store.claim_map_build("a1") is False  # still fresh
-    later(clock, minutes=2)  # 16 minutes since the claim
+    later(clock, minutes=2)  # 21 minutes since the claim
     assert store.claim_map_build("a1") is True  # takeover
-    later(clock, minutes=14)
+    later(clock, minutes=19)
     assert store.claim_map_build("a1") is False  # takeover restarted the timer
     store.save_map("a1", make_map())
     later(clock, minutes=30)
