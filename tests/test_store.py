@@ -124,6 +124,17 @@ def test_audits_used_counts_done_only_and_started_counts_all(store):
     assert store.audits_started("nobody@b.it") == 0
 
 
+def test_exhaust_code_raises_attempts_never_lowers(store, clock):
+    exp = clock.now + timedelta(minutes=15)
+    store.exhaust_code("a@b.it", 5)  # no code: no error
+    store.save_code("a@b.it", "h1", exp, "1.1.1.1")
+    store.exhaust_code("A@b.it", 5)
+    assert store.get_code("a@b.it").attempts == 5
+    store.exhaust_code("a@b.it", 2)
+    assert store.get_code("a@b.it").attempts == 5
+    assert store.codes_sent_today(email="a@b.it") == 1
+
+
 def test_codes_latest_and_attempts(store):
     assert store.get_code("a@b.it") is None
     assert store.bump_attempts("a@b.it") == 0

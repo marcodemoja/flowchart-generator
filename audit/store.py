@@ -71,6 +71,7 @@ class Store(Protocol):
     def save_code(self, email: str, code_hash: str, expires_at: datetime, ip: str) -> None: ...
     def get_code(self, email: str) -> CodeRow | None: ...
     def bump_attempts(self, email: str) -> int: ...
+    def exhaust_code(self, email: str, attempts: int) -> None: ...  # raise attempts to at least `attempts`
     def codes_sent_today(self, *, email: str | None = None, ip: str | None = None) -> int: ...
     def upsert_contact(self, email: str, partner: str | None) -> None: ...
     def contact_exists(self, email: str) -> bool: ...  # for tests
@@ -127,6 +128,12 @@ class MemoryStore:
                 return 0
             row["attempts"] += 1
             return row["attempts"]
+
+    def exhaust_code(self, email, attempts):
+        with self._lock:
+            row = self._latest_code(email)
+            if row is not None:
+                row["attempts"] = max(row["attempts"], attempts)
 
     def codes_sent_today(self, *, email=None, ip=None):
         start, end = _today_bounds(self.clock())
@@ -352,6 +359,13 @@ class PgStore:
             (_norm(email),),
         )
         return row[0] if row else 0
+
+    def exhaust_code(self, email, attempts):
+        self._exec(
+            "UPDATE codes SET attempts = GREATEST(attempts, %s) WHERE id = ("
+            " SELECT id FROM codes WHERE email = %s ORDER BY created_at DESC, id DESC LIMIT 1)",
+            (attempts, _norm(email)),
+        )
 
     def codes_sent_today(self, *, email=None, ip=None):
         start, end = _today_bounds(self.clock())
