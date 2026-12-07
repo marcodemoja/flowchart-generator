@@ -21,7 +21,7 @@ from audit.schemas import ProcessMap
 
 Clock = Callable[[], datetime]
 
-BUILD_STALE_AFTER = timedelta(minutes=5)
+BUILD_STALE_AFTER = timedelta(minutes=15)  # > worst-case build: 6 calls x (90 s timeout x 2 tries)
 CODE_RETENTION = timedelta(days=2)
 
 

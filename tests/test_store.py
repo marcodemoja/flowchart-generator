@@ -246,11 +246,11 @@ def test_codes_kept_until_two_days_old(store, clock):
 def test_stale_building_claim_can_be_taken_over(store, clock):
     store.create_audit(make_state(), "a@b.it", None)
     assert store.claim_map_build("a1") is True
-    later(clock, minutes=4)
+    later(clock, minutes=14)
     assert store.claim_map_build("a1") is False  # still fresh
-    later(clock, minutes=2)  # 6 minutes since the claim
+    later(clock, minutes=2)  # 16 minutes since the claim
     assert store.claim_map_build("a1") is True  # takeover
-    later(clock, minutes=4)
+    later(clock, minutes=14)
     assert store.claim_map_build("a1") is False  # takeover restarted the timer
     store.save_map("a1", make_map())
     later(clock, minutes=30)
