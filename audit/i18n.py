@@ -16,14 +16,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "il punto su cui intervenire per primo va scelto insieme."
         ),
         "estimate_notice": (
-            "Questa mappa è una prima stima, costruita da una descrizione di dieci minuti. "
-            "Ti dà il quadro generale. I passaggi, i numeri e l'intervento si definiscono nel dettaglio "
-            "in una conversazione con una persona del team."
+            "Questa mappa è una bozza, una prima stima costruita da una descrizione di dieci minuti. "
+            "Passaggi, numeri e intervento si rivedono insieme a una persona del team: "
+            "la revisione umana fa parte del metodo."
         ),
         "estimate_notice_partner": (
-            "Questa mappa è una prima stima, costruita da una descrizione di dieci minuti. "
-            "Ti dà il quadro generale. I passaggi, i numeri e l'intervento si definiscono nel dettaglio "
-            "in una conversazione con {partner}."
+            "Questa mappa è una bozza, una prima stima costruita da una descrizione di dieci minuti. "
+            "Passaggi, numeri e intervento si rivedono insieme a {partner}: "
+            "la revisione umana fa parte del metodo."
         ),
         "expected_after_monitoring": (
             "Il valore più basso si raggiunge solo dopo un periodo in cui i passaggi affidati all'AI "
@@ -34,7 +34,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "role_rules": "Regole software",
         "role_ai": "AI",
         "role_person": "Persona",
-        "to_verify": "Da verificare",
+        "to_verify": "Da confermare insieme",
         "rules_check": "Le regole software verificano il risultato",
         "ai_exceptions": "L'AI segnala le eccezioni",
         "ai_draft": "L'AI prepara una bozza",
@@ -151,14 +151,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "where to act first is something to choose together."
         ),
         "estimate_notice": (
-            "This map is a first estimate, built from a ten-minute description. "
-            "It gives you the overall picture. The steps, the numbers and the work itself are defined "
-            "in detail in a conversation with a member of the team."
+            "This map is a draft, a first estimate built from a ten-minute description. "
+            "The steps, the numbers and the work itself are reviewed together with a member of the team: "
+            "human review is part of the method."
         ),
         "estimate_notice_partner": (
-            "This map is a first estimate, built from a ten-minute description. "
-            "It gives you the overall picture. The steps, the numbers and the work itself are defined "
-            "in detail in a conversation with {partner}."
+            "This map is a draft, a first estimate built from a ten-minute description. "
+            "The steps, the numbers and the work itself are reviewed together with {partner}: "
+            "human review is part of the method."
         ),
         "expected_after_monitoring": (
             "The lower figure is only reached after a period in which the steps handed to AI "
@@ -172,7 +172,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "role_rules": "Software rules",
         "role_ai": "AI",
         "role_person": "Person",
-        "to_verify": "To verify",
+        "to_verify": "To confirm together",
         "rules_check": "Software rules check the result",
         "ai_exceptions": "AI flags the exceptions",
         "ai_draft": "AI prepares a draft",

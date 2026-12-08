@@ -124,9 +124,10 @@ Every map stores: the answers, the facts, the judgement per step, and the rule n
 
 ## 8. What the visitor sees
 
-- **Estimate notice** at the top of every map and report, and again at the end of the report: it is a rough
-  estimate built from a ten-minute description; it gives the overall picture; steps, numbers and build are
-  defined in a conversation with a member of the team. If the visitor arrived through a partner, the
+- **Estimate notice** at the top of every map and report, and again at the end of the report: it is a draft, a
+  rough estimate built from a ten-minute description; steps, numbers and build are reviewed together with a
+  member of the team, and human review is part of the method. A step with no role is labelled "to confirm
+  together". If the visitor arrived through a partner, the
   conversation is with that partner agency.
 - **Main finding**: one sentence (where the time really goes, or what the delay costs).
 - **3D scene** (Three.js, same visual language as the site film): steps along a path — cube = rules,

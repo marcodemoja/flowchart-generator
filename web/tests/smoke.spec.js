@@ -229,7 +229,7 @@ test('visitor completes an audit on a phone viewport', async () => {
   await mapScreen.getByRole('heading', { level: 1, name: 'Mappa del processo' }).waitFor();
   const notice = mapScreen.locator('.audit-notice').first();
   await notice.waitFor();
-  assert.match(await notice.textContent(), /Questa mappa è una prima stima/);
+  assert.match(await notice.textContent(), /Questa mappa è una bozza/);
   const finding = mapScreen.getByText(makeMap().main_finding);
   assert.ok((await notice.boundingBox()).y < (await finding.boundingBox()).y, 'notice above the finding');
   const items = mapScreen.locator('ol.audit-steps > li');
@@ -237,7 +237,7 @@ test('visitor completes an audit on a phone viewport', async () => {
   assert.match(await items.nth(0).textContent(), /AI/);
   assert.match(await items.nth(1).textContent(), /Regole software/);
   assert.match(await items.nth(2).textContent(), /Persona/);
-  assert.match(await items.nth(3).textContent(), /Da verificare/);
+  assert.match(await items.nth(3).textContent(), /Da confermare insieme/);
   assert.equal(await items.nth(0).locator('blockquote').textContent(), makeMap().steps[0].quote);
   // "Controllo" shows only the check; "Aiuto dell'AI" only the AI's help; empty lines are left out.
   const terms = async (i) => items.nth(i).locator('dt').allTextContents();
@@ -706,7 +706,7 @@ test('example map canvas is present on the start page and the today/after switch
   const mapScene = page.locator('[data-screen="map"] [data-scene]');
   await mapScene.locator('canvas').waitFor();
   assert.equal(await page.locator('[data-example-scene] canvas').count(), 0);
-  assert.deepEqual(await legendLabels(mapScene), ['Regole software', 'AI', 'Persona', 'Da verificare', "Con aiuto dell'AI"]);
+  assert.deepEqual(await legendLabels(mapScene), ['Regole software', 'AI', 'Persona', 'Da confermare insieme', "Con aiuto dell'AI"]);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -904,7 +904,7 @@ test('a map with no AI step says "after the work", explains it, and lists the sy
   const after = scene.getByRole('button', { name: "Dopo l'intervento", exact: true });
   assert.equal(await after.getAttribute('aria-pressed'), 'true');
   assert.match(await scene.locator('.audit-scene-caption').textContent(), /^Dopo l'intervento ogni passaggio va a regole software o a una persona/);
-  assert.deepEqual(await legendLabels(scene), ['Regole software', 'Da verificare']);
+  assert.deepEqual(await legendLabels(scene), ['Regole software', 'Da confermare insieme']);
   assert.match(await screen.locator('.audit-no-ai').textContent(), /^Nei passaggi valutati qui non serve l'AI/);
   const text = await screen.textContent();
   assert.equal(text.includes("Con l'AI"), false, 'nothing on the result says "Con l\'AI"');
