@@ -213,8 +213,12 @@ REJUDGE_ADDENDUM = """\
 
 This is a second pass. A check found that the earlier judgement of these steps, or the main finding, \
 was not supported by the visitor's material. The user message also holds the earlier judgements \
-(previous) and the current main finding (main_finding). Judge the listed steps again from the material \
-alone, changing whatever the material does not support. Leave main_finding empty unless you are asked \
+(previous) and the current main finding (main_finding). The user message says in unsupported_claims \
+which claim of each step the check did not accept ("unknown" when it did not say): look at that claim \
+first, and keep the other answers unless the material contradicts them. A claim named "reason" or "quote" \
+means the five answers may be right and the reason sentence claims too much: then write a plainer \
+reason. Judge the listed steps again from the material alone, changing whatever the material does not \
+support. Leave main_finding empty unless you are asked \
 below to rewrite it. Leave systems empty."""
 
 REWRITE_FINDING_ADDENDUM = """\
@@ -242,8 +246,14 @@ Return in unsupported_step_ids the ids of the steps with at least one claim the 
 support. A judgement that is a fair, cautious reading of vague material is supported. Do not flag a \
 step only because the material is short.
 
+For every id in unsupported_step_ids add one entry to flags, with the id and the single claim of that \
+step the material supports least: "quote", "input", "criteria", "error_cost", "authority", "ready_made", \
+"share" (applies_to_share) or "reason". Leave flags empty when no step is flagged.
+
 Set finding_supported to true only when main_finding follows from the visitor's material, states no \
-number the visitor did not write, and names no money amount.
+number the visitor did not write, and names no money amount. Set finding_problem to "none" when it is \
+supported; otherwise to "number" (a number the visitor did not write), "money" (a money amount) or \
+"not_in_material" (it says something the material does not).
 
 Write nothing else. The map is in {language}; judge its meaning, not its style."""
 

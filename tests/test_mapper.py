@@ -390,7 +390,7 @@ def test_each_step_logs_its_judgement_and_rule(map_log):
     assert ("map_step audit=a1 step=s1 outcome=ok input=free criteria=rules error_cost=medium "
             "authority=False ready_made=False rule=4 main=ai also=rules_check check=person_uncertain") in lines
     assert sum(line.startswith("map_step ") for line in lines) == 6
-    assert "map_check audit=a1 pass=1 flagged=- finding_ok=True" in lines
+    assert "map_check audit=a1 pass=1 flagged=- claims=- finding_ok=True finding_problem=none" in lines
     assert "map_quotes audit=a1 proposed=6 kept=6 rejected=0 retry=False" in lines
 
 
@@ -401,8 +401,8 @@ def test_dropped_step_logs_the_judgement_it_lost(map_log):
     lines = [r.getMessage() for r in map_log.records]
     assert ("map_step audit=a1 step=s2 outcome=dropped_flagged_twice input=free criteria=rules "
             "error_cost=low authority=False ready_made=False rule=- main=- also=- check=-") in lines
-    assert "map_check audit=a1 pass=1 flagged=s2 finding_ok=True" in lines
-    assert "map_check audit=a1 pass=2 flagged=s2 finding_ok=True" in lines
+    assert "map_check audit=a1 pass=1 flagged=s2 claims=s2:unknown finding_ok=True finding_problem=none" in lines
+    assert "map_check audit=a1 pass=2 flagged=s2 claims=s2:unknown finding_ok=True finding_problem=none" in lines
     assert any("step=s1 outcome=ok" in line for line in lines)
 
 
@@ -442,3 +442,40 @@ def test_judge_prompt_asks_for_systems_and_forbids_guessing():
     from audit.prompts import JUDGE_STEPS_SYSTEM, render
     text = render(JUDGE_STEPS_SYSTEM, "it")
     assert "facts.systems" in text and '"unknown"' in text and "Never guess" in text
+
+
+# --- the check says which claim it rejects ----------------------------------------------------------
+
+def test_check_reasons_are_logged_and_passed_to_the_second_judgement(map_log):
+    from audit.mapper import StepFlag
+    first = Verdict(unsupported_step_ids=["s2"], finding_supported=False,
+                    flags=[StepFlag(id="s2", claim="input"), StepFlag(id="s3", claim="share")],
+                    finding_problem="number")
+    redo = judged(["s2", "s3"])
+    redo.main_finding = "Il tempo va nel calcolo del totale."
+    llm = fake(judgements=[judged(), redo], verdicts=[first, OK])
+    m = build_map(state(), llm, None)
+    lines = [r.getMessage() for r in map_log.records]
+    assert ("map_check audit=a1 pass=1 flagged=s2,s3 claims=s2:input,s3:share "
+            "finding_ok=False finding_problem=number") in lines
+    assert "map_check audit=a1 pass=2 flagged=- claims=- finding_ok=True finding_problem=none" in lines
+    sent = json.loads(llm.calls[3][2])
+    assert sent["unsupported_claims"] == [{"id": "s2", "claim": "input"}, {"id": "s3", "claim": "share"}]
+    assert [s["id"] for s in sent["steps"]] == ["s2", "s3"]  # a reason without its id still flags the step
+    assert not any(s.to_verify for s in m.steps)
+
+
+def test_unsupported_finding_without_a_stated_problem_logs_unknown(map_log):
+    no = Verdict(unsupported_step_ids=[], finding_supported=False)
+    build_map(state(), fake(judgements=[judged(), judged([])], verdicts=[no, no]), None)
+    lines = [r.getMessage() for r in map_log.records]
+    assert "map_check audit=a1 pass=1 flagged=- claims=- finding_ok=False finding_problem=unknown" in lines
+
+
+def test_check_and_rejudge_prompts_name_the_claims():
+    from audit.prompts import JUDGE_STEPS_SYSTEM, REJUDGE_ADDENDUM, VERIFY_SYSTEM, render
+    verify = render(VERIFY_SYSTEM, "it")
+    for word in ('"quote"', '"input"', '"criteria"', '"error_cost"', '"authority"', '"ready_made"', '"share"',
+                 '"reason"', "finding_problem", '"not_in_material"'):
+        assert word in verify, word
+    assert "unsupported_claims" in render(JUDGE_STEPS_SYSTEM, "it") + render(REJUDGE_ADDENDUM, "it")
