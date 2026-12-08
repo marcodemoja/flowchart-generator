@@ -2,7 +2,8 @@ import pytest
 
 from audit.facts import enough_for_map, missing_facts
 from audit.interview import AuditState, FactsUpdate, absorb_answer, absorb_example, start
-from audit.llm import BudgetExceeded, FakeLLM
+from audit.llm import BudgetExceeded
+from fakes import FakeLLM
 from audit.schemas import UNKNOWN, Facts, Question
 
 PROCESS = ("Riceviamo le richieste di preventivo via email. Le legge Anna e prepara il preventivo "

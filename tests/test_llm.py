@@ -9,11 +9,11 @@ from audit.llm import (
     AnthropicLLM,
     BudgetExceeded,
     BudgetMeter,
-    FakeLLM,
     LLMOutputError,
     Usage,
 )
 from audit.prompts import DATA_RULE
+from fakes import FakeLLM
 
 
 class Out(BaseModel):

@@ -4,7 +4,7 @@ import pytest
 
 from audit import i18n
 from audit.interview import AuditState
-from audit.llm import FakeLLM
+from fakes import FakeLLM
 from audit.mapper import (Insufficient, JudgedStep, StepJudgements, StepsProposal, Verdict,
                           build_map)
 from audit.numbers import compute_build, compute_numbers

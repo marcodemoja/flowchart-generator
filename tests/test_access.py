@@ -8,7 +8,8 @@ from audit.access import (
     AccessError, audits_left, read_session, request_code, verify_code,
 )
 from audit.interview import AuditState
-from audit.mailer import FakeMailer, build_message
+from audit.mailer import build_message
+from fakes import FakeMailer
 from audit.schemas import Build, ProcessMap
 from audit.store import MemoryStore
 
@@ -313,7 +314,7 @@ def test_daily_cap_on_all_codes(settings, monkeypatch):
     from datetime import datetime, timezone
 
     from audit import access
-    from audit.mailer import FakeMailer
+    from fakes import FakeMailer
     from audit.store import MemoryStore
 
     now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)

@@ -15,14 +15,6 @@ class Mailer(Protocol):
     ) -> None: ...
 
 
-class FakeMailer:
-    def __init__(self) -> None:
-        self.sent: list[dict] = []
-
-    def send(self, *, to, subject, text, attachments=()):
-        self.sent.append(
-            {"to": to, "subject": subject, "text": text, "attachments": list(attachments)}
-        )
 
 
 def build_message(

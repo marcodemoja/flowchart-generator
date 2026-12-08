@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 
 from audit.api import create_app
 from audit.interview import FactsUpdate
-from audit.llm import BudgetExceeded, BudgetMeter, FakeLLM, LLMOutputError
-from audit.mailer import FakeMailer
+from audit.llm import BudgetExceeded, BudgetMeter, LLMOutputError
+from fakes import FakeLLM
+from fakes import FakeMailer
 from audit.mapper import JudgedStep, StepJudgements, StepsProposal, Verdict
 from audit.schemas import Judgement, Question, StepDraft
 from audit.store import MemoryStore
