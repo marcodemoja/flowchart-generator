@@ -283,6 +283,56 @@ def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
         assert server.context.verify_mode == ssl.CERT_REQUIRED and server.context.check_hostname
 
 
+def test_gmail_app_password_spaces_are_removed(settings, monkeypatch):
+    import smtplib
+
+    logins = []
+
+    class FakeSmtp:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, u, p):
+            logins.append((u, p))
+
+        def send_message(self, msg):
+            pass
+
+    from audit.mailer import SmtpMailer
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSmtp)
+    s = settings.model_copy(update=dict(smtp_host="smtp.gmail.com", smtp_port=587, smtp_user="me@gmail.com",
+                                        smtp_password="abcd efgh ijkl mnop", mail_from="me@gmail.com"))
+    SmtpMailer(s).send(to="a@x.it", subject="s", text="t")
+    assert logins == [("me@gmail.com", "abcdefghijklmnop")]
+
+
+@pytest.mark.parametrize("exc,expected", [
+    (__import__("smtplib").SMTPSenderRefused(530, b"5.7.0 Authentication Required", "me@gmail.com"),
+     "SMTPSenderRefused 530 5.7.0 Authentication Required"),
+    (__import__("smtplib").SMTPSenderRefused(553, b"5.7.1 <x@y.it>: Sender address rejected", "x@y.it"),
+     "SMTPSenderRefused 553 5.7.1 <[address]>: Sender address rejected"),
+    (__import__("smtplib").SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted"),
+     "SMTPAuthenticationError 535 5.7.8 Username and Password not accepted"),
+    (__import__("smtplib").SMTPRecipientsRefused({"a@x.it": (550, b"no such user")}),
+     "SMTPRecipientsRefused 550"),
+    (OSError("connection refused to a@x.it"), "OSError"),
+])
+def test_describe_error(exc, expected):
+    from audit.mailer import describe_error
+
+    assert describe_error(exc) == expected
+
+
 def test_disposable_list_is_clean_and_not_tiny():
     from audit.access import _disposable
 

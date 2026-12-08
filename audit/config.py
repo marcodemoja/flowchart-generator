@@ -9,6 +9,7 @@ Run `python -m audit.config --check` to print the same report without starting t
 import json
 import logging
 import sys
+from email.utils import parseaddr
 from typing import Annotated
 
 from pydantic import AliasChoices, Field, ValidationError, field_validator
@@ -31,6 +32,8 @@ HINTS = {
     "notify_email": "the address that receives report requests, e.g. team@example.com",
     "smtp_host": "the mail server, e.g. smtp.example.com",
     "smtp_port": "a port number, e.g. 587 (STARTTLS) or 465 (TLS)",
+    "smtp_user": "the login name, for Gmail the full Gmail address",
+    "smtp_password": "the login password, for Gmail an app password (Google account > Security > App passwords)",
     "mail_from": "the sender address, e.g. Dove serve l'AI <audit@example.com>",
     "partners": 'JSON, e.g. {"2m": {"name": "2M Edizioni", "audits": 5}}',
     "proxy_hops": "a whole number, 1 when only Render's proxy is in front of the service",
@@ -198,7 +201,37 @@ def service_problems(
         problems.append(_problem("smtp_host", "is not set"))
     if (need_mailer or s.smtp_host.strip()) and not s.mail_from.strip():
         problems.append(_problem("mail_from", "is not set (required with SMTP_HOST)"))
+    problems += _smtp_login_problems(s)
     return problems
+
+
+GMAIL_HOSTS = ("smtp.gmail.com", "smtp.googlemail.com")
+
+
+def is_gmail(s: Settings) -> bool:
+    return s.smtp_host.strip().lower() in GMAIL_HOSTS
+
+
+def _smtp_login_problems(s: Settings) -> list[str]:
+    """The login pair: both or neither, and both with Gmail (without a login Gmail refuses the
+    sender: SMTPSenderRefused, 530 Authentication Required)."""
+    if not s.smtp_host.strip():
+        return []
+    user, password = bool(s.smtp_user.strip()), bool(s.smtp_password.strip())
+    if user and not password:
+        return [_problem("smtp_password", "is not set but SMTP_USER is (set both, or neither)")]
+    if password and not user:
+        return [_problem("smtp_user", "is not set but SMTP_PASSWORD is (set both, or neither)")]
+    if not user and is_gmail(s):
+        return [
+            _problem("smtp_user", "is not set: Gmail refuses mail sent without a login"),
+            _problem("smtp_password", "is not set: Gmail refuses mail sent without a login"),
+        ]
+    return []
+
+
+def _address(value: str) -> str:
+    return parseaddr(value)[1].strip().lower()
 
 
 def warnings(s: Settings) -> list[str]:
@@ -210,6 +243,12 @@ def warnings(s: Settings) -> list[str]:
     if s.allow_memory_store and not s.database_url:
         out.append("ALLOW_MEMORY_STORE is on and DATABASE_URL is not set: audits, quotas and budgets "
                    "are kept in memory and lost on every restart.")
+    if s.smtp_host.strip() and not s.smtp_user.strip() and not is_gmail(s):
+        out.append("SMTP_HOST is set without SMTP_USER and SMTP_PASSWORD: mail is sent without a login, "
+                   "which most providers refuse (SMTPSenderRefused).")
+    if is_gmail(s) and s.smtp_user.strip() and _address(s.mail_from) != _address(s.smtp_user):
+        out.append("MAIL_FROM is not the SMTP_USER address: Gmail sends it only if it is a verified "
+                   "\"Send mail as\" alias of that account, otherwise it replaces it with SMTP_USER.")
     defaults = sorted(f.upper() for f in OPTIONAL if f not in s.model_fields_set)
     if defaults:
         out.append("Using the default for: " + ", ".join(defaults) + ".")

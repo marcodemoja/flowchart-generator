@@ -174,3 +174,44 @@ def test_public_base_url_defaults_to_render_url(full_env):
     assert load_settings().public_base_url == "https://dove-serve-ai-api.onrender.com"
     full_env.setenv("PUBLIC_BASE_URL", "https://audit.example.com")  # an explicit value wins
     assert load_settings().public_base_url == "https://audit.example.com"
+
+
+def _problems(env) -> list[str]:
+    with pytest.raises(ConfigError) as exc:
+        load_settings()
+    return exc.value.problems
+
+
+def test_gmail_without_login_fails_fast(full_env):
+    full_env.setenv("SMTP_HOST", "smtp.gmail.com")
+    text = "\n".join(_problems(full_env))
+    assert "SMTP_USER: is not set: Gmail refuses mail sent without a login" in text
+    assert "SMTP_PASSWORD: is not set" in text and "app password" in text
+
+
+@pytest.mark.parametrize("given,missing", [("SMTP_USER", "SMTP_PASSWORD"), ("SMTP_PASSWORD", "SMTP_USER")])
+def test_smtp_login_needs_both_halves(full_env, given, missing):
+    full_env.setenv(given, "secret-value-123")
+    problems = _problems(full_env)
+    assert [p for p in problems if p.startswith(missing + ": is not set but " + given)]
+    assert "secret-value-123" not in "\n".join(problems)
+
+
+def test_smtp_warnings(full_env, caplog):
+    with caplog.at_level(logging.WARNING, logger="audit.config"):
+        load_settings()  # smtp.example.com without a login: allowed, with a warning
+    assert "mail is sent without a login" in caplog.text
+    caplog.clear()
+    full_env.setenv("SMTP_HOST", "smtp.gmail.com")
+    full_env.setenv("SMTP_USER", "me@gmail.com")
+    full_env.setenv("SMTP_PASSWORD", "abcd efgh ijkl mnop")
+    full_env.setenv("MAIL_FROM", "Dove serve l'AI <other@example.com>")
+    with caplog.at_level(logging.WARNING, logger="audit.config"):
+        load_settings()
+    assert "MAIL_FROM is not the SMTP_USER address" in caplog.text
+    assert "other@example.com" not in caplog.text and "abcd" not in caplog.text
+    caplog.clear()
+    full_env.setenv("MAIL_FROM", "Dove serve l'AI <Me@Gmail.com>")
+    with caplog.at_level(logging.WARNING, logger="audit.config"):
+        load_settings()
+    assert "MAIL_FROM" not in caplog.text and "without a login" not in caplog.text

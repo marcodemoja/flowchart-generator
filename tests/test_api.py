@@ -218,7 +218,8 @@ def test_full_visit_happy_path(client, llm, mailer, store, cfg):
     link = f"{cfg.public_base_url}/reports/{req.token}"
     assert link in visitor["text"]
     assert notify["to"] == cfg.notify_email
-    for part in ("ana@acme.it", "Ana", "Acme Srl", "2M Edizioni", link, FINDING):
+    for part in ("ana@acme.it", "Ana", "Acme Srl", "2M Edizioni", link, FINDING,
+                 "Settore: distribuzione", "Dimensione: 10-49 persone"):
         assert part in notify["text"]
 
 
@@ -299,6 +300,19 @@ def test_code_mail_failure_is_502(client, mailer):
     mailer.fail = True
     r = client.post("/access/code", json={"email": "ana@acme.it", "lang": "it"})
     assert (r.status_code, r.json()) == (502, {"error": "mail_failed"})
+
+
+def test_code_mail_refusal_logs_the_server_reply_without_addresses(client, mailer, monkeypatch, caplog):
+    import smtplib
+
+    def refuse(**kw):
+        raise smtplib.SMTPSenderRefused(530, b"5.7.0 Authentication Required. Sender <me@gmail.com>",
+                                        "me@gmail.com")
+    monkeypatch.setattr(mailer, "send", refuse)
+    r = client.post("/access/code", json={"email": "ana@acme.it", "lang": "it"})
+    assert r.status_code == 502
+    assert "code mail failed: SMTPSenderRefused 530 5.7.0 Authentication Required." in caplog.text
+    assert "gmail.com" not in caplog.text and "ana@acme.it" not in caplog.text
 
 
 def test_audit_requires_session(client, llm, mailer):

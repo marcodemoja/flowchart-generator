@@ -46,13 +46,18 @@ Check a configuration without starting the service: `python -m audit.config --ch
 | `SMTP_HOST`, `MAIL_FROM` | yes | `smtp.example.com`, `Dove serve l'AI <audit@example.com>` |
 | `ALLOWED_ORIGINS` | in practice (warning if unset) | `https://marcodemoja.github.io`, comma-separated or a JSON list |
 | `SMTP_PORT` | no, 587 | 587 (STARTTLS) or 465 (TLS); the certificate is always verified |
-| `SMTP_USER`, `SMTP_PASSWORD` | no | |
+| `SMTP_USER`, `SMTP_PASSWORD` | both or neither; both with Gmail | the login. Without one most providers refuse the sender (`SMTPSenderRefused`) |
 | `PARTNERS` | no, none | JSON: `{"2m": {"name": "2M Edizioni", "audits": 5}}` |
 | `INTERVIEW_MODEL`, `MAP_MODEL` | no | `claude-haiku-5-5`, `claude-sonnet-5-5` |
 | `AUDITS_PER_EMAIL`, `MAX_QUESTIONS` | no, 2 and 10 | whole number, at least 1 |
 | `AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET` | no, 30 / 120000 / 16 / 80000 / 3000000 | whole number, at least 1 |
 | `PROXY_HOPS` | no, 1 | proxies in front of the service that append to `X-Forwarded-For` (see Deploy, step 6) |
 | `ALLOW_MEMORY_STORE` | no, false | `true` only for local development |
+
+Sending with Gmail: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER` = the full Gmail address,
+`SMTP_PASSWORD` = an app password (Google account > Security > 2-Step Verification on > App passwords; the
+16 letters, spaces optional), `MAIL_FROM` = `Dove serve l'AI <the same Gmail address>` or a verified
+"Send mail as" alias of it. A failed send is logged with the server's reply code and text, addresses masked.
 
 `SITE_BASE_URL` is no longer read; if it is still set on Render it is ignored.
 
@@ -97,8 +102,8 @@ build it once with `docker build -t audit .` before the first deploy).
    health check `/health`. The plan is `starter`: the free plan sleeps after about 15 minutes without traffic,
    which would break a live interview.
 3. Fill in the variables `render.yaml` lists (see the table above; Render generates `SESSION_SECRET`,
-   `ADMIN_TOKEN` and `JOBS_TOKEN` for a new service). Leave `PARTNERS`, `SMTP_USER` and `SMTP_PASSWORD` empty
-   if not needed. The other optional variables need not exist at all; if you add one, an empty value means
+   `ADMIN_TOKEN` and `JOBS_TOKEN` for a new service). Leave `PARTNERS` empty if not
+   needed; leave `SMTP_USER` and `SMTP_PASSWORD` empty only if the mail server takes mail without a login (Gmail does not). The other optional variables need not exist at all; if you add one, an empty value means
    "default". If the deploy fails, the log lists every variable to fix.
 4. Turn on the daily cleanup. `.github/workflows/cleanup.yml` calls `POST /jobs/cleanup` every day (and on demand
    from the Actions tab). In the GitHub repository settings add two repository secrets: `AUDIT_API_URL` (the

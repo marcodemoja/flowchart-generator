@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from audit import access
 from audit.access import AccessError
 from audit.http import ApiError, client_ip, log
+from audit.mailer import describe_error
 from audit.routes import Deps
 from audit.schemas import Lang
 
@@ -34,8 +35,8 @@ def register(app: FastAPI, d: Deps) -> None:
                                 store=store, mailer=mailer, settings=settings, now=clock())
         except AccessError:
             raise
-        except Exception as exc:  # the type only: SMTP errors can carry the address
-            log.error("code mail failed: %s", type(exc).__name__)
+        except Exception as exc:  # describe_error masks addresses: SMTP replies can carry them
+            log.error("code mail failed: %s", describe_error(exc))
             raise ApiError(502, "mail_failed") from None
         return Response(status_code=204)
 
