@@ -66,7 +66,7 @@ td.quote { font-style: italic; color: #4A5870; }
 {% if first %}<p>{{ t("first_step_intro", title=first) }} {{ t("first_step_saves") }}</p>
 {% else %}<p>{{ t("first_step_none") }}</p>{% endif %}</section>
 
-<p>{{ t("extendable") }}</p>
+<p>{{ t("extendable", brand=brand) if brand else t("extendable_plain") }}</p>
 <p class="notice">{{ notice }}</p>
 <p>{{ t("contact", email=email) }}</p>
 </body>

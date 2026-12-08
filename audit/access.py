@@ -14,7 +14,7 @@ from typing import Literal
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from audit.config import Settings
-from audit.i18n import t
+from audit.i18n import signed, t
 from audit.mailer import Mailer
 from audit.schemas import Lang
 from audit.store import Store
@@ -107,7 +107,7 @@ def request_code(
     try:
         mailer.send(
             to=e, subject=t(lang, "code_subject", code=code),
-            text=t(lang, "code_body", code=code),
+            text=signed(t(lang, "code_body", code=code), settings.brand_name),
         )
     except Exception:
         store.delete_code(e, code_hash)  # a failed send must not use up a daily code

@@ -8,8 +8,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Ciao,\n\n"
             "il tuo codice per «Dove serve l'AI?» è: {code}\n\n"
             "Vale 15 minuti. Inseriscilo nella pagina per continuare.\n\n"
-            "Se non l'hai chiesto tu, puoi ignorare questa email: non succede nulla.\n\n"
-            "DM Solutions"
+            "Se non l'hai chiesto tu, puoi ignorare questa email: non succede nulla."
         ),
         "finding_fallback": (
             "Abbiamo ricostruito i passaggi del processo; "
@@ -30,7 +29,8 @@ STRINGS: dict[str, dict[str, str]] = {
             "vengono controllati."
         ),
         "no_numbers": "Non abbiamo abbastanza dati su volumi e tempi per stimare le ore. Li definiamo insieme.",
-        "extendable": "Come ogni prodotto DM Solutions, il risultato si adatta e si estende alle tue esigenze.",
+        "extendable": "Come ogni prodotto {brand}, il risultato si adatta e si estende alle tue esigenze.",
+        "extendable_plain": "Il risultato si adatta e si estende alle tue esigenze.",
         "role_rules": "Regole software",
         "role_ai": "AI",
         "role_person": "Persona",
@@ -119,8 +119,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "in allegato trovi il rapporto «Dove serve l'AI?» per {company}, in PDF.\n\n"
             "Puoi rileggerlo anche online, a questo link privato:\n{link}\n\n"
             "Il link è personale: condividilo solo con chi vuoi che lo legga.\n\n"
-            "Per parlarne, scrivici a {email}.\n\n"
-            "DM Solutions"
+            "Per parlarne, scrivici a {email}."
         ),
         "notify_subject": "Richiesta di rapporto: {company}",
         "notify_body": (
@@ -143,8 +142,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Hello,\n\n"
             "your code for \"Where does AI help?\" is: {code}\n\n"
             "It is valid for 15 minutes. Enter it on the page to continue.\n\n"
-            "If you didn't ask for it, you can ignore this email: nothing will happen.\n\n"
-            "DM Solutions"
+            "If you didn't ask for it, you can ignore this email: nothing will happen."
         ),
         "finding_fallback": (
             "We have mapped the steps of the process; "
@@ -168,7 +166,8 @@ STRINGS: dict[str, dict[str, str]] = {
             "We do not have enough data on volumes and times to estimate the hours. "
             "We define them together."
         ),
-        "extendable": "Like every DM Solutions product, the result adapts and extends to what you need.",
+        "extendable": "Like every {brand} product, the result adapts and extends to what you need.",
+        "extendable_plain": "The result adapts and extends to what you need.",
         "role_rules": "Software rules",
         "role_ai": "AI",
         "role_person": "Person",
@@ -257,8 +256,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "attached you will find the \"Where does AI help?\" report for {company}, as a PDF.\n\n"
             "You can also read it online, at this private link:\n{link}\n\n"
             "The link is personal: share it only with people you want to read it.\n\n"
-            "To talk it through, write to us at {email}.\n\n"
-            "DM Solutions"
+            "To talk it through, write to us at {email}."
         ),
         "notify_subject": "Report request: {company}",
         "notify_body": (
@@ -281,3 +279,8 @@ STRINGS: dict[str, dict[str, str]] = {
 def t(lang: Lang, key: str, **kw) -> str:
     """The string for `key` in `lang`; KeyError on an unknown language or key."""
     return STRINGS[lang][key].format(**kw)
+
+
+def signed(text: str, brand: str) -> str:
+    """An email body with the provider's name (BRAND_NAME) under it, when one is set."""
+    return f"{text}\n\n{brand.strip()}" if brand.strip() else text

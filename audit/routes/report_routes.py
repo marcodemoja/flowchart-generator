@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Literal
 
 from audit.http import ApiError, has_control, log, one_line
-from audit.i18n import t
+from audit.i18n import signed, t
 from audit.mailer import describe_error
 from audit.report import report_html, report_pdf
 from audit.routes import Deps, partner_name
@@ -65,8 +65,8 @@ def register(app: FastAPI, d: Deps) -> None:
         try:
             mailer.send(
                 to=row.email, subject=t(m.lang, "report_mail_subject"),
-                text=t(m.lang, "report_mail_body", name=name, company=company, link=link,
-                       email=settings.notify_email),
+                text=signed(t(m.lang, "report_mail_body", name=name, company=company, link=link,
+                              email=settings.notify_email), settings.brand_name),
                 attachments=[("report.pdf", pdf, "application/pdf")],
             )
         except Exception as exc:
