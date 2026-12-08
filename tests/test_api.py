@@ -283,7 +283,7 @@ def test_client_ip_is_rightmost_forwarded_for_entry(client, mailer):
 def test_client_ip_falls_back_to_peer_address():
     from starlette.requests import Request
 
-    from audit.api import client_ip
+    from audit.http import client_ip
 
     def req(headers, peer=("5.5.5.5", 1234)):
         return Request({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers],
@@ -925,7 +925,7 @@ def test_report_rejects_control_characters(client, llm, mailer, field, value):
 
 
 def test_notification_subject_is_one_line():
-    from audit.api import one_line
+    from audit.http import one_line
 
     assert one_line("Acme\r\nBcc: x@y.it") == "Acme Bcc: x@y.it"
     assert one_line("Rossi & Figli Srl") == "Rossi & Figli Srl"
@@ -987,7 +987,7 @@ def test_create_app_refuses_without_api_key_or_mailer(cfg, store, llm, mailer):
 def test_client_ip_with_two_proxy_hops():
     from starlette.requests import Request as StarletteRequest
 
-    from audit.api import client_ip
+    from audit.http import client_ip
 
     def req(headers):
         return StarletteRequest({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers],
@@ -1101,7 +1101,7 @@ def test_alias_shares_the_quota(client, llm, mailer):
 
 
 def test_report_page_headers(client, llm, mailer):
-    from audit.api import REPORT_HEADERS
+    from audit.routes.report_routes import REPORT_HEADERS
 
     assert REPORT_HEADERS["Referrer-Policy"] == "no-referrer"
     assert "frame-ancestors 'none'" in REPORT_HEADERS["Content-Security-Policy"]
