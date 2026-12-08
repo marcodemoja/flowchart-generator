@@ -27,7 +27,7 @@ HINTS = {
     "session_secret": SECRET_HINT,
     "admin_token": SECRET_HINT,
     "jobs_token": SECRET_HINT,
-    "allowed_origins": "the site origin, e.g. https://marcodemoja.github.io (comma-separated for more)",
+    "allowed_origins": "the site origin, e.g. https://www.example.com (comma-separated for more)",
     "public_base_url": "this service's own URL, e.g. https://dove-serve-ai-api.onrender.com",
     "notify_email": "the address that receives report requests, e.g. team@example.com",
     "smtp_host": "the mail server, e.g. smtp.example.com",
@@ -35,6 +35,7 @@ HINTS = {
     "smtp_user": "the login name, for Gmail the full Gmail address",
     "smtp_password": "the login password, for Gmail an app password (Google account > Security > App passwords)",
     "mail_from": "the sender address, e.g. Dove serve l'AI <audit@example.com>",
+    "brand_name": "the provider's name, signed under the emails and named in the report, e.g. DM Solutions",
     "partners": 'JSON, e.g. {"2m": {"name": "2M Edizioni", "audits": 5}}',
     "proxy_hops": "a whole number, 1 when only Render's proxy is in front of the service",
 }
@@ -44,7 +45,7 @@ POSITIVE_INT_HINT = "a whole number of at least 1, or leave it unset for the def
 OPTIONAL = (
     "interview_model", "map_model", "smtp_port", "smtp_user", "smtp_password", "audits_per_email",
     "partners", "max_questions", "audit_call_budget", "audit_token_budget", "map_call_budget",
-    "map_token_budget", "daily_token_budget", "proxy_hops",
+    "map_token_budget", "daily_token_budget", "proxy_hops", "brand_name",
 )
 
 Positive = Annotated[int, Field(ge=1)]
@@ -72,6 +73,7 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     mail_from: str = ""
+    brand_name: str = ""  # the provider named in emails and the report; empty = no name
     audits_per_email: Positive = 2
     partners: Annotated[dict[str, dict], NoDecode] = {}  # JSON: {"2m": {"name": "2M Edizioni", "audits": 5}}
     max_questions: Positive = 10

@@ -197,6 +197,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
         systems=[t(lang, f"system_{s.connection}", name=s.name) for s in m.build.systems],
         missing=_fact_labels(lang, m.missing) if m.missing else "", data=data, risks=_risks(m),
         first=first.title if first else None, email=settings.notify_email,
+        brand=settings.brand_name.strip(),
     )
     return _env.get_template("report.html").render(**ctx)
 

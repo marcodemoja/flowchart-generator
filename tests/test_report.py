@@ -216,8 +216,21 @@ def test_first_step_is_largest_saving_build_step(settings):
 def test_english_report_has_english_text(settings):
     m, f = make(lang="en")
     html = html_for(m, f, settings)
-    assert t("en", "extendable") in html and t("it", "extendable") not in html
+    assert t("en", "extendable_plain") in html and t("it", "extendable_plain") not in html
     assert "notify@example.test" in html
+
+
+def test_report_names_the_provider_only_when_brand_name_is_set(settings):
+    m, f = make(lang="it")
+    assert t("it", "extendable_plain") in html_for(m, f, settings)
+    named = settings.model_copy(update={"brand_name": "Acme"})
+    assert t("it", "extendable", brand="Acme") in html_for(m, f, named)
+
+
+def test_signed_adds_the_name_only_when_set():
+    from audit.i18n import signed
+    assert signed("Ciao.", "") == "Ciao."
+    assert signed("Ciao.", " Acme ") == "Ciao.\n\nAcme"
 
 
 def test_pdf_bytes_start_with_pdf_header(settings):

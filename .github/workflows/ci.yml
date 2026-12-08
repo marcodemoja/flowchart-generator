@@ -37,11 +37,6 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://audit:audit@localhost:5432/audit_test
         run: pytest -q
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Page unit tests
-        run: node --test web/tests/layout.test.js web/tests/render.test.js
 
   docker:
     runs-on: ubuntu-latest

@@ -18,15 +18,10 @@ restart). Without it, a missing `DATABASE_URL` stops the service.
 
     .venv/bin/pytest -q
     TEST_DATABASE_URL=postgresql://... .venv/bin/pytest -q    # also runs the Postgres variants (throwaway database)
-    node --test web/tests/*.js                                # browser smoke and layout tests (needs Playwright)
 
-CI (`.github/workflows/ci.yml`) runs the Python tests on Python 3.12 with Postgres, the page unit tests and a
+CI (`.github/workflows/ci.yml`) runs the Python tests on Python 3.12 with Postgres and a
 Docker build on every push. The Docker image and CI install the exact versions in `requirements.lock`;
 regenerate it after changing the dependencies in `pyproject.toml`.
-
-The smoke test loads three.js from the site repository, which is not in this repo. It looks for
-`../marcodemoja.github.io/assets/js/three.min.js` by default (in this environment
-`/home/user/marcodemoja.github.io/assets/js/three.min.js`); set `SITE_THREE=/path/to/three.min.js` to use another file.
 
 ## Environment variables (`audit/config.py`)
 
@@ -44,9 +39,10 @@ Check a configuration without starting the service: `python -m audit.config --ch
 | `PUBLIC_BASE_URL` | no on Render | this service's URL, used in the report links. On Render it defaults to `RENDER_EXTERNAL_URL` (the `onrender.com` address, set by Render); set it only for another domain |
 | `NOTIFY_EMAIL` | yes | `team@example.com` |
 | `SMTP_HOST`, `MAIL_FROM` | yes | `smtp.example.com`, `Dove serve l'AI <audit@example.com>` |
-| `ALLOWED_ORIGINS` | in practice (warning if unset) | `https://marcodemoja.github.io`, comma-separated or a JSON list |
+| `ALLOWED_ORIGINS` | in practice (warning if unset) | `https://www.example.com`, comma-separated or a JSON list |
 | `SMTP_PORT` | no, 587 | 587 (STARTTLS) or 465 (TLS); the certificate is always verified |
 | `SMTP_USER`, `SMTP_PASSWORD` | both or neither; both with Gmail | the login. Without one most providers refuse the sender (`SMTPSenderRefused`) |
+| `BRAND_NAME` | no, none | the provider signed under the emails and named in the report, e.g. `DM Solutions`; empty = no name |
 | `PARTNERS` | no, none | JSON: `{"2m": {"name": "2M Edizioni", "audits": 5}}` |
 | `INTERVIEW_MODEL`, `MAP_MODEL` | no | `claude-haiku-5-5`, `claude-sonnet-5-5` |
 | `AUDITS_PER_EMAIL`, `MAX_QUESTIONS` | no, 2 and 10 | whole number, at least 1 |
@@ -145,15 +141,14 @@ with the main finding), `map_step` (the five answers, the rule that fired
 and how the step ended: `ok`, `rejudged`, `reason_removed`, `not_judged`, `dropped_flagged_twice`, `dropped_not_rejudged`) and
 `map_systems`.
 
-## Site hand-off
+## Pages that use the service
 
-The visitor pages live in this repo under `web/` and are copied into the site repository. This is a separate
-branch in the site repository and is done only when Marco asks.
-
-1. Copy `web/it/dove-serve-ai`, `web/en/where-ai-helps` and `web/assets/audit` into the site's source.
-2. Set `apiBase` in `web/assets/audit/config.js` to the Render service URL (one file for both pages).
-3. Add the site origin to `ALLOWED_ORIGINS` on the service.
-4. Add the menu link and the Portfolio plate.
+This repository is the API only. The visitor pages, their scripts and styles, and their browser tests belong
+to the site that hosts them (for DM Solutions: marcodemoja.github.io, `assets/audit/`, `tests/audit/` and the
+two demo pages). A host page talks to the API documented in `audit/routes/` and repeats a few things from
+the service: the texts shared with the report, the role colours and the check shares. They are in
+`contract/page-shared.json`; after changing any of them run `python -m audit.contract` and give the new
+file to the site, whose tests check its pages against it. Set the site's origin in `ALLOWED_ORIGINS`.
 
 ## Open points before launch
 
