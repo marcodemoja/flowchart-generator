@@ -123,7 +123,16 @@ build it once with `docker build -t audit .` before the first deploy).
 
 ## Testing a change to the rules or the prompts
 
-To see what a change does on a real case, build the map of a stored audit again from the same description
+On your own machine, with the code of the working tree and no deploy:
+
+    python -m audit.replay <audit id>           # the audit's state is read from DATABASE_URL (read only)
+    python -m audit.replay --state state.json   # or from a file with the audit's `state` JSON
+
+It needs `ANTHROPIC_API_KEY` (and `DATABASE_URL` for the first form) in the environment or in `.env`. It
+writes nothing to the database and prints the map log lines and one line per step. Add `--json` for the
+whole map.
+
+On the live service: build the map of a stored audit again from the same description
 and answers. Nothing is saved: the stored map, the audit's status and the visitor's quota stay as they are.
 It costs one map build and counts towards the daily token budget.
 
@@ -131,7 +140,8 @@ It costs one map build and counts towards the daily token budget.
 
 The answer holds the stored map (`before`) and the new one (`after`). The audit id is in `GET /admin/audits`
 or in the `audits` table. Each build also writes log lines with no visitor text: `map_quotes` (quotes kept
-and rejected), `map_check` (steps flagged by each check), `map_step` (the five answers, the rule that fired
+and rejected), `map_check` (steps flagged by each check, the claim rejected for each, and what was wrong
+with the main finding), `map_step` (the five answers, the rule that fired
 and how the step ended: `ok`, `rejudged`, `not_judged`, `dropped_flagged_twice`, `dropped_not_rejudged`) and
 `map_systems`.
 

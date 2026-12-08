@@ -4,8 +4,9 @@ checks its own work; code validates drafts, assigns roles (roles.py) and compute
 import json
 import logging
 import re
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from audit import i18n
 from audit.facts import FACT_ORDER, enough_for_map
@@ -44,15 +45,47 @@ class SystemNote(BaseModel):
     connection: Connection
 
 
+def _all_required(schema: dict) -> None:
+    """In the schema sent to the model every field is required: a field with a default here would be
+    optional there, and the model may then leave it out instead of answering."""
+    schema["required"] = list(schema.get("properties", {}))
+
+
 class StepJudgements(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_all_required)
+
     items: list[JudgedStep]
     main_finding: str = ""  # filled only when a rewrite of the finding is asked
     systems: list[SystemNote] = []  # how each tool in facts.systems connects; read from the first pass only
 
 
+Claim = Literal["quote", "input", "criteria", "error_cost", "authority", "ready_made", "share", "reason"]
+FindingProblem = Literal["none", "not_in_material", "number", "money"]
+
+
+class StepFlag(BaseModel):
+    id: str
+    claim: Claim  # the claim of the step the material supports least
+
+
 class Verdict(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_all_required)
+
     unsupported_step_ids: list[str]
     finding_supported: bool
+    flags: list[StepFlag] = []  # why each step in unsupported_step_ids was flagged
+    finding_problem: FindingProblem = "none"
+
+    def flagged_ids(self) -> set[str]:
+        """A step named in either list is flagged: a reason without its id still counts."""
+        return set(self.unsupported_step_ids) | {f.id for f in self.flags}
+
+    def claims(self) -> dict[str, Claim]:
+        """The first claim given for each flagged step."""
+        out: dict[str, Claim] = {}
+        for f in self.flags:
+            out.setdefault(f.id, f.claim)
+        return out
 
 
 # --- quote check -------------------------------------------------------------------------------
@@ -140,13 +173,16 @@ def _judge(state: AuditState, drafts: list[StepDraft], llm: LLM,
 
 
 def _rejudge(state: AuditState, drafts: list[StepDraft], judged: dict[str, JudgedStep],
-             finding: str, rewrite_finding: bool, llm: LLM, key: str) -> StepJudgements:
+             finding: str, rewrite_finding: bool, llm: LLM, key: str,
+             claims: dict[str, Claim] | None = None) -> StepJudgements:
     previous = [judged[d.id].model_dump(mode="json") for d in drafts if d.id in judged]
     system = render(JUDGE_STEPS_SYSTEM, state.lang) + render(REJUDGE_ADDENDUM, state.lang)
     if rewrite_finding:
         system += render(REWRITE_FINDING_ADDENDUM, state.lang)
     user = _dumps({**_material(state), "steps": [_draft_json(d) for d in drafts],
-                   "previous": previous, "main_finding": finding})
+                   "previous": previous, "main_finding": finding,
+                   "unsupported_claims": [{"id": d.id, "claim": (claims or {}).get(d.id, "unknown")}
+                                          for d in drafts]})
     return llm.ask(system=system, user=user, schema=StepJudgements, audit_id=key)
 
 
@@ -179,9 +215,15 @@ def _step(d: StepDraft, j: JudgedStep | None) -> Step:
 # that ended "to verify"; the log does.
 
 def _log_check(audit_id: str, n: int, verdict: Verdict, known: set[str]) -> None:
-    flagged = sorted(i for i in set(verdict.unsupported_step_ids) if i in known)
-    log.info("map_check audit=%s pass=%d flagged=%s finding_ok=%s",
-             audit_id, n, ",".join(flagged) or "-", verdict.finding_supported)
+    flagged = sorted(i for i in verdict.flagged_ids() if i in known)
+    claims = verdict.claims()
+    why = ",".join(f"{i}:{claims.get(i, 'unknown')}" for i in flagged) or "-"
+    problem = verdict.finding_problem
+    if not verdict.finding_supported and problem == "none":
+        problem = "unknown"
+    log.info("map_check audit=%s pass=%d flagged=%s claims=%s finding_ok=%s finding_problem=%s",
+             audit_id, n, ",".join(flagged) or "-", why, verdict.finding_supported,
+             problem if not verdict.finding_supported else "none")
 
 
 def _log_step(audit_id: str, step: Step, outcome: str, j: Judgement | None) -> None:
@@ -225,12 +267,12 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
 
     first = _verify(state, drafts, judged, finding, llm, key)
     _log_check(state.audit_id, 1, first, known)
-    flagged = [d for d in drafts if d.id in known and d.id in set(first.unsupported_step_ids)]
+    flagged = [d for d in drafts if d.id in known and d.id in first.flagged_ids()]
     finding_ok = first.finding_supported and bool(finding)
 
     if flagged or not finding_ok:
         first_ok = finding_ok
-        redo = _rejudge(state, flagged, judged, finding, not finding_ok, llm, key)
+        redo = _rejudge(state, flagged, judged, finding, not finding_ok, llm, key, first.claims())
         flagged_ids = {d.id for d in flagged}
         for j in redo.items:
             if j.id in flagged_ids:
@@ -246,7 +288,7 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
             finding = redo.main_finding.strip()
         second = _verify(state, drafts, judged, finding, llm, key)
         _log_check(state.audit_id, 2, second, known)
-        twice = flagged_ids & set(second.unsupported_step_ids)
+        twice = flagged_ids & second.flagged_ids()
         for step_id in twice:
             if judged.pop(step_id, None) is not None:
                 outcome[step_id] = "dropped_flagged_twice"
