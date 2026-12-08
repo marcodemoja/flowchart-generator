@@ -283,3 +283,24 @@ def test_report_table_has_quote_column_escaped(settings):
     assert escape(t("it", "quote_label")) in head and t("it", "quote_label") == "Dalle tue parole"
     row = re.search(r'<tr[^>]*data-step="s2".*?</tr>', html, re.S).group(0)
     assert escape("<b>guardiamo il listino</b>") in row and "<b>guardiamo" not in row
+
+
+def test_report_lists_the_systems_to_connect_with_what_is_known(settings):
+    from audit.schemas import SystemLink
+    m, f = make()
+    m.build.systems = [SystemLink(name="Danea <b>", connection="documented"),
+                       SystemLink(name="price list", connection="files"),
+                       SystemLink(name="email", connection="unknown")]
+    html = html_for(m, f, settings)
+    block = re.search(r'<ul class="systems">(.*?)</ul>', html, re.S).group(1)
+    assert str(escape(t("it", "build_systems_intro"))) in html
+    assert str(escape(t("it", "system_documented", name="Danea <b>"))) in block
+    assert str(escape(t("it", "system_files", name="price list"))) in block
+    assert str(escape(t("it", "system_unknown", name="email"))) in block
+
+
+def test_report_without_systems_has_no_systems_block(settings):
+    m, f = make()
+    m.build.systems = []
+    html = html_for(m, f, settings)
+    assert 'class="systems"' not in html and t("it", "build_systems_intro") not in html

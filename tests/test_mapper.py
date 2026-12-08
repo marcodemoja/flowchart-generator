@@ -420,3 +420,25 @@ def test_log_lines_hold_no_visitor_words(map_log):
     text = "\n".join(r.getMessage() for r in map_log.records).lower()
     for words in ("listino", "preventivo", "titolare", "motivo", "leggere", "tempo"):
         assert words not in text
+
+
+# --- systems: how each named tool connects, a closed answer from the judge call --------------------
+
+def test_system_connections_come_from_the_judge_call_and_only_for_named_systems(map_log):
+    from audit.mapper import SystemNote
+    j = judged()
+    j.systems = [SystemNote(name="Gestionale", connection="documented"),
+                 SystemNote(name="inventato", connection="files")]
+    llm = fake(judgements=[j])
+    m = build_map(state(), llm, None)
+    assert [(s.name, s.connection) for s in m.build.systems] == [
+        ("email", "unknown"), ("listino", "unknown"), ("gestionale", "documented")]
+    assert schemas(llm) == [StepsProposal, StepJudgements, Verdict]  # no extra call
+    lines = [r.getMessage() for r in map_log.records]
+    assert "map_systems audit=a1 documented=1 files=0 unknown=2" in lines
+
+
+def test_judge_prompt_asks_for_systems_and_forbids_guessing():
+    from audit.prompts import JUDGE_STEPS_SYSTEM, render
+    text = render(JUDGE_STEPS_SYSTEM, "it")
+    assert "facts.systems" in text and '"unknown"' in text and "Never guess" in text

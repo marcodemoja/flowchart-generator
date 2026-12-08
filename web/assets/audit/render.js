@@ -160,6 +160,15 @@
     const build = map.build || {};
     const size = section(root, S.h_build, 'audit-build');
     size.appendChild(el('p', null, fmt(S.build_size_line, { size: S['size_' + build.size] || '' })));
+    // The tools the work connects to, with what is known about how each one connects (a closed
+    // answer from the server; maps stored before this existed have no list).
+    const systems = (build.systems || []).filter((s) => s && s.name && S['system_' + s.connection]);
+    if (systems.length) {
+      size.appendChild(el('p', null, S.build_systems_intro));
+      const ul = el('ul', { className: 'audit-plain-list audit-systems' });
+      systems.forEach((s) => ul.appendChild(el('li', null, fmt(S['system_' + s.connection], { name: s.name }))));
+      size.appendChild(ul);
+    }
 
     const byId = {};
     (map.steps || []).forEach((s) => { byId[s.id] = s; });

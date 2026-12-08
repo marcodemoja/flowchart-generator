@@ -15,7 +15,7 @@ from audit.numbers import compute_build, compute_numbers
 from audit.prompts import (JUDGE_STEPS_SYSTEM, QUOTE_RETRY_ADDENDUM, REJUDGE_ADDENDUM,
                            REWRITE_FINDING_ADDENDUM, STEPS_SYSTEM, VERIFY_SYSTEM, render)
 from audit.roles import assign_role
-from audit.schemas import UNKNOWN, FactKey, Judgement, ProcessMap, Step, StepDraft
+from audit.schemas import UNKNOWN, Connection, FactKey, Judgement, ProcessMap, Step, StepDraft
 
 log = logging.getLogger("audit.map")
 
@@ -39,9 +39,15 @@ class JudgedStep(BaseModel):
     reason: str
 
 
+class SystemNote(BaseModel):
+    name: str
+    connection: Connection
+
+
 class StepJudgements(BaseModel):
     items: list[JudgedStep]
     main_finding: str = ""  # filled only when a rewrite of the finding is asked
+    systems: list[SystemNote] = []  # how each tool in facts.systems connects; read from the first pass only
 
 
 class Verdict(BaseModel):
@@ -124,12 +130,13 @@ def _draft_json(d: StepDraft) -> dict:
     return {"id": d.id, "title": d.title, "quote": d.quote, "weight": d.weight}
 
 
-def _judge(state: AuditState, drafts: list[StepDraft], llm: LLM, key: str) -> dict[str, JudgedStep]:
+def _judge(state: AuditState, drafts: list[StepDraft], llm: LLM,
+           key: str) -> tuple[dict[str, JudgedStep], dict[str, Connection]]:
     ids = {d.id for d in drafts}
     out = llm.ask(system=render(JUDGE_STEPS_SYSTEM, state.lang),
                   user=_dumps({**_material(state), "steps": [_draft_json(d) for d in drafts]}),
                   schema=StepJudgements, audit_id=key)
-    return {j.id: j for j in out.items if j.id in ids}
+    return {j.id: j for j in out.items if j.id in ids}, {s.name: s.connection for s in out.systems}
 
 
 def _rejudge(state: AuditState, drafts: list[StepDraft], judged: dict[str, JudgedStep],
@@ -210,7 +217,7 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
     drafts = _valid_drafts(proposal.steps, state)
     finding = proposal.main_finding.strip()
 
-    judged = _judge(state, drafts, llm, key)
+    judged, connections = _judge(state, drafts, llm, key)
     known = {d.id for d in drafts if d.id in judged}  # steps without a judgement are to_verify
     # For the log only: how each step ended, and the last judgement of a step that lost it.
     outcome = {d.id: "ok" if d.id in known else "not_judged" for d in drafts}
@@ -253,13 +260,17 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
     steps = [_step(d, judged.get(d.id)) for d in drafts]
     for step in steps:
         _log_step(state.audit_id, step, outcome[step.id], last.get(step.id))
+    build = compute_build(state.facts, steps, connections)
+    found = [s.connection for s in build.systems]
+    log.info("map_systems audit=%s documented=%d files=%d unknown=%d", state.audit_id,
+             found.count("documented"), found.count("files"), found.count("unknown"))
     return ProcessMap(
         audit_id=state.audit_id,
         lang=state.lang,
         main_finding=finding,
         steps=steps,
         numbers=compute_numbers(state.facts, steps),
-        build=compute_build(state.facts, steps),
+        build=build,
         missing=_missing(state),
         partner=partner_name,
     )

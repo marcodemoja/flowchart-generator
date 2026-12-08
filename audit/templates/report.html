@@ -45,6 +45,8 @@ td.quote { font-style: italic; color: #4A5870; }
 {% else %}<p>{{ t("no_numbers") }}</p>{% endif %}</section>
 
 <section><h2>{{ t("h_build") }}</h2><p>{{ t("build_size_line", size=size) }}</p>
+{% if systems %}<p>{{ t("build_systems_intro") }}</p>
+<ul class="systems">{% for s in systems %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
 <h2>{{ t("h_buy_build") }}</h2>
 <p>{{ t("buy_intro") }}</p>
 <ul class="buy">{% for b in buy %}<li>{{ b }}</li>{% else %}<li>{{ t("none_listed") }}</li>{% endfor %}</ul>

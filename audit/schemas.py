@@ -91,11 +91,22 @@ class Numbers(BaseModel):
     person_cases_share: float
 
 
+# How other software can connect to a tool the visitor named: a documented way for external programs,
+# files to import and export, or not known. A closed answer from the model, never a promise.
+Connection = Literal["documented", "files", "unknown"]
+
+
+class SystemLink(BaseModel):
+    name: str
+    connection: Connection = "unknown"
+
+
 class Build(BaseModel):
     points: int
     size: Literal["small", "medium", "large"]
     buy_step_ids: list[str]
     build_step_ids: list[str]
+    systems: list[SystemLink] = Field(default_factory=list)  # maps stored before 2026-12-08 have none
 
 
 class ProcessMap(BaseModel):

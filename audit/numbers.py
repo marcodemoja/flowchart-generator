@@ -1,5 +1,5 @@
 """Hours, person share and build size (spec §6). AI produces no number."""
-from audit.schemas import UNKNOWN, Build, Facts, Numbers, Step
+from audit.schemas import UNKNOWN, Build, Connection, Facts, Numbers, Step, SystemLink
 
 WEEKS_PER_MONTH = 4.33
 _SAMPLE_P = {"none": 0.0, "rules": 0.0, "person_sample": 0.05, "person_uncertain": 0.25, "person_all": 1.0}
@@ -56,14 +56,19 @@ def compute_numbers(facts: Facts, steps: list[Step]) -> Numbers | None:
     )
 
 
-def compute_build(facts: Facts, steps: list[Step]) -> Build:
+def compute_build(facts: Facts, steps: list[Step],
+                  connections: dict[str, Connection] | None = None) -> Build:
+    """`connections`: what is known about how each named system connects (by name, case ignored).
+    It is shown to the visitor only: points and size do not depend on it."""
     counted = [s for s in steps if s.role is not None and s.role.main != "person"]
     systems = facts.systems if isinstance(facts.systems, list) else []
     points = len(counted) + 2 * len(systems) + len(facts.document_types)
     size = "small" if points <= 8 else "medium" if points <= 16 else "large"
     buy = [s.id for s in counted if s.judgement is not None and s.judgement.ready_made]
     build = [s.id for s in counted if s.id not in buy]
-    return Build(points=points, size=size, buy_step_ids=buy, build_step_ids=build)
+    known = {k.strip().lower(): v for k, v in (connections or {}).items()}
+    links = [SystemLink(name=name, connection=known.get(name.strip().lower(), "unknown")) for name in systems]
+    return Build(points=points, size=size, buy_step_ids=buy, build_step_ids=build, systems=links)
 
 
 def saved_minutes_per_case(facts: Facts, steps: list[Step]) -> dict[str, float]:

@@ -83,6 +83,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "n_hours_after_about_one": "Con l'AI: circa 1 ora al mese",
         "n_person_share": "Casi che hanno ancora bisogno di una persona: {n}%",
         "build_size_line": "Dimensione: {size}",
+        "build_systems_intro": "L'intervento comprende il collegamento con questi strumenti:",
+        "system_documented": "{name}: risulta disponibile un collegamento per programmi esterni, "
+                             "da confermare sulla tua versione.",
+        "system_files": "{name}: di solito scambia i dati tramite file da importare ed esportare, "
+                        "da confermare sulla tua versione.",
+        "system_unknown": "{name}: come collegarsi si verifica insieme.",
         "data_systems": "Sistemi: {items}",
         "data_documents": "Tipi di documento: {items}",
         "data_none": "Da definire insieme.",
@@ -211,6 +217,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "n_hours_after_about_one": "With AI: about 1 hour per month",
         "n_person_share": "Cases that still need a person: {n}%",
         "build_size_line": "Size: {size}",
+        "build_systems_intro": "The work includes connecting to these tools:",
+        "system_documented": "{name}: a connection for external programs appears to be available, "
+                             "to be confirmed on your version.",
+        "system_files": "{name}: it usually exchanges data through files to import and export, "
+                        "to be confirmed on your version.",
+        "system_unknown": "{name}: how to connect is to be checked together.",
         "data_systems": "Systems: {items}",
         "data_documents": "Document types: {items}",
         "data_none": "To be defined together.",

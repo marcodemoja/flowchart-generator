@@ -175,6 +175,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
         figures=figures, size=t(lang, f"size_{m.build.size}"),
         buy=[by_id[i].title for i in m.build.buy_step_ids if i in by_id],
         build=[by_id[i].title for i in m.build.build_step_ids if i in by_id],
+        systems=[t(lang, f"system_{s.connection}", name=s.name) for s in m.build.systems],
         missing=_fact_labels(lang, m.missing) if m.missing else "", data=data, risks=_risks(m),
         first=first.title if first else None, email=settings.notify_email,
     )
