@@ -27,8 +27,8 @@ The smoke test loads three.js from the site repository, which is not in this rep
 Required: `SESSION_SECRET`, `PUBLIC_BASE_URL`, `SITE_BASE_URL`, `NOTIFY_EMAIL`, `ADMIN_TOKEN`, `JOBS_TOKEN`.
 
 Optional: `DATABASE_URL` (empty = in-memory store, dev only), `ANTHROPIC_API_KEY`, `INTERVIEW_MODEL`
-(default `claude-haiku-5-5`), `MAP_MODEL` (default `claude-sonnet-5-5`), `ALLOWED_ORIGINS` (JSON list), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
-`SMTP_PASSWORD`, `MAIL_FROM`, `AUDITS_PER_EMAIL`, `PARTNERS` (JSON dict), `MAX_QUESTIONS`,
+(default `claude-haiku-5-5`), `MAP_MODEL` (default `claude-sonnet-5-5`), `ALLOWED_ORIGINS` (one origin, comma-separated, or a JSON list), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+`SMTP_PASSWORD`, `MAIL_FROM`, `AUDITS_PER_EMAIL`, `PARTNERS` (JSON dict), `MAX_QUESTIONS`, Empty variables count as unset.
 `AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`.
 `MAIL_FROM` is required as soon as `SMTP_HOST` is set (the service refuses to start without it).
 
@@ -65,7 +65,7 @@ build it once with `docker build -t audit .` before the first deploy).
    which would break a live interview.
 3. Set the variables (all are `sync: false`: they are typed in Render, never committed). Required:
    `SESSION_SECRET`, `PUBLIC_BASE_URL` (the service's own URL), `SITE_BASE_URL`, `NOTIFY_EMAIL`, `ADMIN_TOKEN`,
-   `JOBS_TOKEN`. Needed in practice: `DATABASE_URL`, `ANTHROPIC_API_KEY`, `ALLOWED_ORIGINS` (JSON list that
+   `JOBS_TOKEN`. Needed in practice: `DATABASE_URL`, `ANTHROPIC_API_KEY`, `ALLOWED_ORIGINS` (comma-separated origins that
    includes the site origin), the `SMTP_*` variables and `MAIL_FROM`. Optional: `INTERVIEW_MODEL`, `MAP_MODEL`, `PARTNERS`,
    `AUDITS_PER_EMAIL`, `MAX_QUESTIONS` and the budgets (`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`,
    `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`).
