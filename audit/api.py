@@ -7,10 +7,12 @@ import hmac
 import logging
 import secrets
 import sys
+import traceback
 import unicodedata
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Literal
 
 import anthropic
@@ -170,6 +172,13 @@ class BodyLimit:
         await self.app(scope, replay, send)
 
 
+def where(exc: BaseException) -> str:
+    """The call stack of an exception as file:line in function, innermost last: no source lines and
+    no message, so no visitor text reaches the log."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    return " > ".join(f"{Path(f.filename).name}:{f.lineno} in {f.name}" for f in frames[-8:])
+
+
 def _token_ok(given: str | None, expected: str) -> bool:
     return bool(given) and bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
 
@@ -260,7 +269,11 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def _internal(request: Request, exc: Exception):
-        log.error("unhandled error: %s", type(exc).__name__)  # the type only: no visitor text
+        # The type and where it happened, never the message (it can quote visitor text).
+        # The route pattern, not the path: report paths carry their private token.
+        route = getattr(request.scope.get("route"), "path", "?")
+        log.error("unhandled error %s on %s %s, at %s", type(exc).__name__, request.method,
+                  route, where(exc))
         return JSONResponse({"error": "internal"}, status_code=500)
 
     @app.exception_handler(StarletteHTTPException)

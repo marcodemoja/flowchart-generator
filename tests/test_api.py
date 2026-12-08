@@ -567,6 +567,7 @@ def test_unhandled_error_logs_only_type(cfg, store, llm, mailer, clock, monkeypa
     r = client.get("/audits/x", headers=auth(token))
     assert (r.status_code, r.json()) == (500, {"error": "internal"})
     assert "KeyError" in caplog.text and "visitor text" not in caplog.text
+    assert "GET /audits/{audit_id}" in caplog.text and "test_api.py:" in caplog.text  # where it happened
 
 
 def test_done_audit_map_readable_when_quota_used(client, llm, mailer, store):

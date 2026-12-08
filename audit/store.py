@@ -396,10 +396,25 @@ class PgStore:
     def close(self) -> None:
         self.pool.close()
 
-    def apply_schema(self) -> None:
-        sql = (Path(__file__).parent / "schema.sql").read_text()
-        with self.pool.connection() as conn:
-            conn.execute(sql)
+    def apply_schema(self) -> list[str]:
+        """Apply the migrations in audit/migrations/ not applied yet, in name order, in one
+        transaction: all or nothing. Returns the names applied. Safe with several instances
+        starting together (advisory lock)."""
+        files = sorted((Path(__file__).parent / "migrations").glob("[0-9][0-9][0-9][0-9]_*.sql"))
+        applied: list[str] = []
+        with self.pool.connection() as conn, conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('audit_migrations'))")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations ("
+                " name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())"
+            )
+            done = {r[0] for r in conn.execute("SELECT name FROM schema_migrations").fetchall()}
+            for f in files:
+                if f.name not in done:
+                    conn.execute(f.read_text())
+                    conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (f.name,))
+                    applied.append(f.name)
+        return applied
 
     def _one(self, sql: str, params=()):
         with self.pool.connection() as conn:

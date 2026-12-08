@@ -20,6 +20,10 @@ restart). Without it, a missing `DATABASE_URL` stops the service.
     TEST_DATABASE_URL=postgresql://... .venv/bin/pytest -q    # also runs the Postgres variants (throwaway database)
     node --test web/tests/*.js                                # browser smoke and layout tests (needs Playwright)
 
+CI (`.github/workflows/ci.yml`) runs the Python tests on Python 3.12 with Postgres, the page unit tests and a
+Docker build on every push. The Docker image and CI install the exact versions in `requirements.lock`;
+regenerate it after changing the dependencies in `pyproject.toml`.
+
 The smoke test loads three.js from the site repository, which is not in this repo. It looks for
 `../marcodemoja.github.io/assets/js/three.min.js` by default (in this environment
 `/home/user/marcodemoja.github.io/assets/js/three.min.js`); set `SITE_THREE=/path/to/three.min.js` to use another file.
@@ -54,6 +58,13 @@ Check a configuration without starting the service: `python -m audit.config --ch
 
 Request bodies over 64 kB are refused with `413 {"error": "too_large"}`.
 
+## Database changes
+
+The schema lives in numbered files, `audit/migrations/0001_initial.sql`, `0002_...sql`. On startup the service
+applies the files not yet listed in the `schema_migrations` table, in order, each in one transaction. To change
+the schema add a new file; never edit one that has already run. `0001` uses `IF NOT EXISTS`, so a database
+created before the migrations existed is picked up as it is.
+
 ## Measuring cost
 
 Every model call logs one line without personal data:
@@ -80,7 +91,7 @@ Run about 10 real audits and average. Also set a monthly spend limit in the Anth
 The Docker image is described by `Dockerfile` (not yet built or run in the environment where it was written:
 build it once with `docker build -t audit .` before the first deploy).
 
-1. Create a Neon database and copy its connection string. The schema (`audit/schema.sql`) is applied
+1. Create a Neon database and copy its connection string. The schema is applied
    automatically on startup by `PgStore.apply_schema`; there is nothing to run by hand.
 2. In Render, create a Blueprint from `render.yaml`: one Docker web service `dove-serve-ai-api`, region Frankfurt,
    health check `/health`. The plan is `starter`: the free plan sleeps after about 15 minutes without traffic,

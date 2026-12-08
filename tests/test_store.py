@@ -397,3 +397,16 @@ def test_claim_with_limit_counts_done_and_fresh_builds(store):
     store.save_map("a1", make_map("a1"))
     store.release_map_build("a3")
     assert store.claim_map_build("a3", limit=1) is False  # a1 is done
+
+
+def test_migrations_recorded_and_applied_once():
+    if not PG_URL:
+        pytest.skip("TEST_DATABASE_URL not set")
+    s = PgStore(PG_URL)
+    try:
+        with s.pool.connection() as conn:
+            conn.execute("DROP TABLE IF EXISTS schema_migrations")
+        assert s.apply_schema() == ["0001_initial.sql"]  # existing tables: IF NOT EXISTS keeps them
+        assert s.apply_schema() == []
+    finally:
+        s.close()
