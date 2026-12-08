@@ -8,6 +8,7 @@ from typing import Literal
 
 from audit.http import ApiError, has_control, log, one_line
 from audit.i18n import t
+from audit.mailer import describe_error
 from audit.report import report_html, report_pdf
 from audit.routes import Deps, partner_name
 from audit.schemas import ProcessMap
@@ -70,7 +71,7 @@ def register(app: FastAPI, d: Deps) -> None:
             )
         except Exception as exc:
             store.unbump_report_sends(audit_id)  # the counter counts successful sends only
-            log.error("report mail failed, audit %s: %s", audit_id, type(exc).__name__)
+            log.error("report mail failed, audit %s: %s", audit_id, describe_error(exc))
             raise ApiError(502, "mail_failed") from None
         if req is not None and req.notified:  # the owner hears about a report request once
             return Response(status_code=202)
@@ -78,13 +79,14 @@ def register(app: FastAPI, d: Deps) -> None:
             mailer.send(
                 to=settings.notify_email, subject=t("it", "notify_subject", company=one_line(company)),
                 text=t("it", "notify_body", email=row.email, name=name, company=company,
+                       sector=one_line(row.state.sector), size=one_line(row.state.size),
                        partner=partner_name(row.partner, settings) or t("it", "no_partner"),
                        link=link, finding=m.main_finding),
                 attachments=[("report.pdf", pdf, "application/pdf")],
             )
             store.mark_report_notified(audit_id)
         except Exception as exc:  # the visitor has the report; the request is in the admin list
-            log.error("report notification failed, audit %s: %s", audit_id, type(exc).__name__)
+            log.error("report notification failed, audit %s: %s", audit_id, describe_error(exc))
         return Response(status_code=202)
 
     def _report_row(token: str):
