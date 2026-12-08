@@ -957,3 +957,16 @@ test('a choice question has "Altro" with a field, and sends what the visitor wro
   assert.deepEqual(answers, ['Cercare il cliente nel gestionale']);
   await context.close();
 });
+
+test('the result screen has a way back to a new analysis', async () => {
+  const context = await browser.newContext({ ...PHONE, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await openMap(page, makeMap());
+  await page.locator('[data-screen="map"]').getByRole('button', { name: 'Analizza un altro processo' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.id')), null);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.token')), 'tok-1');  // the session is kept
+  assert.equal(await page.getByLabel('Descrivi il processo').inputValue(), '');
+  await context.close();
+});
