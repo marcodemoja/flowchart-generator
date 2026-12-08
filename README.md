@@ -28,8 +28,8 @@ Required: `SESSION_SECRET`, `PUBLIC_BASE_URL`, `SITE_BASE_URL`, `NOTIFY_EMAIL`, 
 
 Optional: `DATABASE_URL` (empty = in-memory store, dev only), `ANTHROPIC_API_KEY`, `INTERVIEW_MODEL`
 (default `claude-haiku-5-5`), `MAP_MODEL` (default `claude-sonnet-5-5`), `ALLOWED_ORIGINS` (one origin, comma-separated, or a JSON list), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
-`SMTP_PASSWORD`, `MAIL_FROM`, `AUDITS_PER_EMAIL`, `PARTNERS` (JSON dict), `MAX_QUESTIONS`, Empty variables count as unset.
-`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`.
+`SMTP_PASSWORD`, `MAIL_FROM`, `AUDITS_PER_EMAIL`, `PARTNERS` (JSON dict), `MAX_QUESTIONS`,
+`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`. Empty variables count as unset.
 `MAIL_FROM` is required as soon as `SMTP_HOST` is set (the service refuses to start without it).
 
 ## Measuring cost
