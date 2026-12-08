@@ -3,13 +3,13 @@
 window.AUDIT_STRINGS = {
   // --- same wording as the report (audit/i18n.py) ---
   estimate_notice:
-    "Questa mappa è una prima stima, costruita da una descrizione di dieci minuti. " +
-    "Ti dà il quadro generale. I passaggi, i numeri e l'intervento si definiscono nel dettaglio " +
-    "in una conversazione con una persona del team.",
+    "Questa mappa è una bozza, una prima stima costruita da una descrizione di dieci minuti. " +
+    "Passaggi, numeri e intervento si rivedono insieme a una persona del team: " +
+    "la revisione umana fa parte del metodo.",
   estimate_notice_partner:
-    "Questa mappa è una prima stima, costruita da una descrizione di dieci minuti. " +
-    "Ti dà il quadro generale. I passaggi, i numeri e l'intervento si definiscono nel dettaglio " +
-    "in una conversazione con {partner}.",
+    "Questa mappa è una bozza, una prima stima costruita da una descrizione di dieci minuti. " +
+    "Passaggi, numeri e intervento si rivedono insieme a {partner}: " +
+    "la revisione umana fa parte del metodo.",
   finding_fallback:
     "Abbiamo ricostruito i passaggi del processo; " +
     "il punto su cui intervenire per primo va scelto insieme.",
@@ -21,7 +21,7 @@ window.AUDIT_STRINGS = {
   role_rules: "Regole software",
   role_ai: "AI",
   role_person: "Persona",
-  to_verify: "Da verificare",
+  to_verify: "Da confermare insieme",
   rules_check: "Le regole software verificano il risultato",
   ai_exceptions: "L'AI segnala le eccezioni",
   ai_draft: "L'AI prepara una bozza",
