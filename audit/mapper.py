@@ -2,6 +2,7 @@
 checks its own work; code validates drafts, assigns roles (roles.py) and computes numbers
 (numbers.py)."""
 import json
+import logging
 import re
 
 from pydantic import BaseModel
@@ -15,6 +16,8 @@ from audit.prompts import (JUDGE_STEPS_SYSTEM, QUOTE_RETRY_ADDENDUM, REJUDGE_ADD
                            REWRITE_FINDING_ADDENDUM, STEPS_SYSTEM, VERIFY_SYSTEM, render)
 from audit.roles import assign_role
 from audit.schemas import UNKNOWN, FactKey, Judgement, ProcessMap, Step, StepDraft
+
+log = logging.getLogger("audit.map")
 
 MIN_STEPS = 3
 MAX_STEPS = 12
@@ -163,6 +166,25 @@ def _step(d: StepDraft, j: JudgedStep | None) -> Step:
                 role=assign_role(j.judgement), reason=j.reason)
 
 
+# --- diagnostics -------------------------------------------------------------------------------
+# One line per check and per step, with closed answers and ids only: never the visitor's words, nor
+# titles, quotes or reasons (they are built from them). The stored map keeps no judgement for a step
+# that ended "to verify"; the log does.
+
+def _log_check(audit_id: str, n: int, verdict: Verdict, known: set[str]) -> None:
+    flagged = sorted(i for i in set(verdict.unsupported_step_ids) if i in known)
+    log.info("map_check audit=%s pass=%d flagged=%s finding_ok=%s",
+             audit_id, n, ",".join(flagged) or "-", verdict.finding_supported)
+
+
+def _log_step(audit_id: str, step: Step, outcome: str, j: Judgement | None) -> None:
+    answers = (j.input, j.criteria, j.error_cost, j.authority, j.ready_made) if j else ("-",) * 5
+    r = step.role
+    role = (r.rule, r.main, r.also, r.check) if r else ("-",) * 4
+    log.info("map_step audit=%s step=%s outcome=%s input=%s criteria=%s error_cost=%s authority=%s "
+             "ready_made=%s rule=%s main=%s also=%s check=%s", audit_id, step.id, outcome, *answers, *role)
+
+
 def _missing(state: AuditState) -> list[FactKey]:
     return [k for k in FACT_ORDER if getattr(state.facts, k) in (None, UNKNOWN)]
 
@@ -178,7 +200,10 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
     system = render(STEPS_SYSTEM, state.lang)
     proposal = llm.ask(system=system, user=_dumps(_material(state)), schema=StepsProposal, audit_id=key)
     kept, rejected = _check_drafts(proposal.steps, state)
-    if len(kept) < MIN_STEPS:  # the model trimmed or reworded quotes: ask once more, then give up
+    retry = len(kept) < MIN_STEPS
+    log.info("map_quotes audit=%s proposed=%d kept=%d rejected=%d retry=%s",
+             state.audit_id, len(proposal.steps), len(kept), len(rejected), retry)
+    if retry:  # the model trimmed or reworded quotes: ask once more, then give up
         proposal = llm.ask(system=system + render(QUOTE_RETRY_ADDENDUM, state.lang),
                            user=_dumps({**_material(state), "rejected_quotes": rejected}),
                            schema=StepsProposal, audit_id=key)
@@ -187,8 +212,12 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
 
     judged = _judge(state, drafts, llm, key)
     known = {d.id for d in drafts if d.id in judged}  # steps without a judgement are to_verify
+    # For the log only: how each step ended, and the last judgement of a step that lost it.
+    outcome = {d.id: "ok" if d.id in known else "not_judged" for d in drafts}
+    last = {i: j.judgement for i, j in judged.items()}
 
     first = _verify(state, drafts, judged, finding, llm, key)
+    _log_check(state.audit_id, 1, first, known)
     flagged = [d for d in drafts if d.id in known and d.id in set(first.unsupported_step_ids)]
     finding_ok = first.finding_supported and bool(finding)
 
@@ -199,16 +228,21 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
         for j in redo.items:
             if j.id in flagged_ids:
                 judged[j.id] = j
+                last[j.id] = j.judgement
+                outcome[j.id] = "rejudged"
         for d in flagged:  # a flagged step the second pass left out cannot be trusted
             if not any(j.id == d.id for j in redo.items):
                 judged.pop(d.id, None)
+                outcome[d.id] = "dropped_not_rejudged"
         rewritten = not first_ok and bool(redo.main_finding.strip())
         if rewritten:
             finding = redo.main_finding.strip()
         second = _verify(state, drafts, judged, finding, llm, key)
+        _log_check(state.audit_id, 2, second, known)
         twice = flagged_ids & set(second.unsupported_step_ids)
         for step_id in twice:
-            judged.pop(step_id, None)
+            if judged.pop(step_id, None) is not None:
+                outcome[step_id] = "dropped_flagged_twice"
         # Fall back only when unsupported on both checks: a finding the first check supported
         # stays unless the second pass rewrote it and the rewrite is unsupported.
         finding_ok = (second.finding_supported if rewritten or not first_ok else True) and bool(finding)
@@ -217,6 +251,8 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
         finding = i18n.t(state.lang, "finding_fallback")
 
     steps = [_step(d, judged.get(d.id)) for d in drafts]
+    for step in steps:
+        _log_step(state.audit_id, step, outcome[step.id], last.get(step.id))
     return ProcessMap(
         audit_id=state.audit_id,
         lang=state.lang,

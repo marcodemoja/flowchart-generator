@@ -360,3 +360,63 @@ def test_missing_core_facts_raise_insufficient_without_any_call():
     with pytest.raises(Insufficient):
         build_map(state(facts=FACTS.model_copy(update={"decisions": None})), llm, None)
     assert llm.calls == []
+
+
+# --- diagnostics: one log line per step, never the visitor's words ---------------------------------
+
+class _Records:
+    def __init__(self):
+        self.records = []
+
+
+@pytest.fixture
+def map_log():
+    import logging
+    box = _Records()
+    handler = logging.Handler()
+    handler.emit = box.records.append
+    logger = logging.getLogger("audit.map")
+    old = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    yield box
+    logger.removeHandler(handler)
+    logger.setLevel(old)
+
+
+def test_each_step_logs_its_judgement_and_rule(map_log):
+    build_map(state(), fake(), None)
+    lines = [r.getMessage() for r in map_log.records]
+    assert ("map_step audit=a1 step=s1 outcome=ok input=free criteria=rules error_cost=medium "
+            "authority=False ready_made=False rule=4 main=ai also=rules_check check=person_uncertain") in lines
+    assert sum(line.startswith("map_step ") for line in lines) == 6
+    assert "map_check audit=a1 pass=1 flagged=- finding_ok=True" in lines
+    assert "map_quotes audit=a1 proposed=6 kept=6 rejected=0 retry=False" in lines
+
+
+def test_dropped_step_logs_the_judgement_it_lost(map_log):
+    flagged = Verdict(unsupported_step_ids=["s2"], finding_supported=True)
+    llm = fake(judgements=[judged(), judged(["s2"], s2=J(input="free"))], verdicts=[flagged, flagged])
+    build_map(state(), llm, None)
+    lines = [r.getMessage() for r in map_log.records]
+    assert ("map_step audit=a1 step=s2 outcome=dropped_flagged_twice input=free criteria=rules "
+            "error_cost=low authority=False ready_made=False rule=- main=- also=- check=-") in lines
+    assert "map_check audit=a1 pass=1 flagged=s2 finding_ok=True" in lines
+    assert "map_check audit=a1 pass=2 flagged=s2 finding_ok=True" in lines
+    assert any("step=s1 outcome=ok" in line for line in lines)
+
+
+def test_unjudged_step_is_logged(map_log):
+    items = judged(["s1", "s2", "s4", "s5", "s6"]).items
+    build_map(state(), fake(judgements=[StepJudgements(items=items)]), None)
+    lines = [r.getMessage() for r in map_log.records]
+    assert any(line.startswith("map_step audit=a1 step=s3 outcome=not_judged input=-") for line in lines)
+
+
+def test_log_lines_hold_no_visitor_words(map_log):
+    flagged = Verdict(unsupported_step_ids=["s2"], finding_supported=False)
+    llm = fake(judgements=[judged(), judged(["s2"])], verdicts=[flagged, OK])
+    build_map(state(), llm, None)
+    text = "\n".join(r.getMessage() for r in map_log.records).lower()
+    for words in ("listino", "preventivo", "titolare", "motivo", "leggere", "tempo"):
+        assert words not in text

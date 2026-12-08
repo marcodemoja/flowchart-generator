@@ -76,9 +76,12 @@ means the map is shown **without hour figures**, and says so.
 | 1 | `authority` is true | person | AI may prepare the material |
 | 2 | `criteria` = judgement and `error_cost` = high | person | starts from an AI draft |
 | 3 | `input` = structured and `criteria` = rules | rules | — |
-| 4 | `input` ≠ structured and `criteria` = rules | ai | rules check the output |
-| 5 | `criteria` = rules_with_exceptions | rules | AI handles the exceptions |
+| 4 | `input` ≠ structured and `criteria` ∈ {rules, rules_with_exceptions} | ai | rules check the output |
+| 5 | `input` = structured and `criteria` = rules_with_exceptions | rules | AI handles the exceptions |
 | 6 | `criteria` = judgement and `error_cost` ∈ {low, medium} | ai | checked by a person |
+
+Fixed rules never lead a step whose input is free text, images or documents (changed 2026-12-08: rule 5
+used to ignore `input`, so reading a hand-written email with "rules with exceptions" went to software rules).
 
 Check on steps where AI is involved (rules 4, 5, 6), by `error_cost`:
 

@@ -19,9 +19,10 @@ _RULES: list[tuple[Callable[[Judgement], bool], Callable[[Judgement], RoleAssign
      lambda j: RoleAssignment(rule=2, main="person", also="ai_draft", check="none", remaining_share=1.0)),
     (lambda j: j.input == "structured" and j.criteria == "rules",
      lambda j: RoleAssignment(rule=3, main="rules", also="none", check="none", remaining_share=0.0)),
-    (lambda j: j.input != "structured" and j.criteria == "rules",
+    # Free text, images and documents are never read by fixed rules: AI reads, rules check.
+    (lambda j: j.input != "structured" and j.criteria in ("rules", "rules_with_exceptions"),
      lambda j: _checked(4, "ai", "rules_check", j)),
-    (lambda j: j.criteria == "rules_with_exceptions",
+    (lambda j: j.criteria == "rules_with_exceptions",  # structured input, by the rule above
      lambda j: _checked(5, "rules", "ai_exceptions", j)),
     (lambda j: j.criteria == "judgement" and j.error_cost in ("low", "medium"),
      lambda j: _checked(6, "ai", "none", j)),
