@@ -183,5 +183,4 @@
   }
 
   window.AuditRender = { renderMap, renderResult, fmt, roleLabel, checkLabel, aiHelpLabel, hourLines };
-  window.renderMap = renderMap;
 })();

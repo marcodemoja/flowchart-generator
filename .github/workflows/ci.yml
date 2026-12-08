@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: audit
+          POSTGRES_PASSWORD: audit
+          POSTGRES_DB: audit_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U audit" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"  # as in the Docker image
+      - name: System libraries for WeasyPrint
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+      - name: Install
+        run: |
+          pip install -r requirements.lock
+          pip install --no-deps -e .
+          pip install "pytest~=9.2.0" "httpx~=0.29.0"
+      - name: Python tests (with Postgres)
+        env:
+          TEST_DATABASE_URL: postgresql://audit:audit@localhost:5432/audit_test
+        run: pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Page unit tests
+        run: node --test web/tests/layout.test.js web/tests/render.test.js
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t audit .
+      - name: The image starts and stops with a clear message on a missing configuration
+        run: |
+          set +e
+          out=$(docker run --rm audit 2>&1)
+          code=$?
+          echo "$out"
+          [ $code -eq 1 ] && echo "$out" | grep -q "The service cannot start"

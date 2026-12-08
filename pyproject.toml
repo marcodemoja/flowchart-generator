@@ -26,10 +26,10 @@ dependencies = [
 dev = ["pytest~=9.2.0", "httpx~=0.29.0"]
 
 [tool.setuptools]
-packages = ["audit"]
+packages = ["audit", "audit.routes"]
 
 [tool.setuptools.package-data]
-audit = ["schema.sql", "templates/*.html", "data/*.txt"]
+audit = ["migrations/*.sql", "templates/*.html", "data/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

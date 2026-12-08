@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 
 from audit.api import create_app
 from audit.interview import FactsUpdate
-from audit.llm import BudgetExceeded, BudgetMeter, FakeLLM, LLMOutputError
-from audit.mailer import FakeMailer
+from audit.llm import BudgetExceeded, BudgetMeter, LLMOutputError
+from fakes import FakeLLM
+from fakes import FakeMailer
 from audit.mapper import JudgedStep, StepJudgements, StepsProposal, Verdict
 from audit.schemas import Judgement, Question, StepDraft
 from audit.store import MemoryStore
@@ -283,7 +284,7 @@ def test_client_ip_is_rightmost_forwarded_for_entry(client, mailer):
 def test_client_ip_falls_back_to_peer_address():
     from starlette.requests import Request
 
-    from audit.api import client_ip
+    from audit.http import client_ip
 
     def req(headers, peer=("5.5.5.5", 1234)):
         return Request({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers],
@@ -567,6 +568,7 @@ def test_unhandled_error_logs_only_type(cfg, store, llm, mailer, clock, monkeypa
     r = client.get("/audits/x", headers=auth(token))
     assert (r.status_code, r.json()) == (500, {"error": "internal"})
     assert "KeyError" in caplog.text and "visitor text" not in caplog.text
+    assert "GET /audits/{audit_id}" in caplog.text and "test_api.py:" in caplog.text  # where it happened
 
 
 def test_done_audit_map_readable_when_quota_used(client, llm, mailer, store):
@@ -757,7 +759,7 @@ def test_report_token_link_serves_html_and_pdf(client, llm, mailer, store):
     assert r.headers["cache-control"] == "private, no-store"
     assert r.headers["x-robots-tag"] == "noindex"
     assert r.headers["content-security-policy"] == (
-        "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'")
     r = client.get(f"/reports/{tok}.pdf")
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/pdf"
@@ -861,7 +863,7 @@ def test_admin_requires_token(client, llm, mailer):
     assert (r.status_code, r.json()) == (401, {"error": "unauthorized"})
     token = login(client, mailer)
     audit_id = built_audit(client, llm, token)
-    r = client.get("/admin/audits", headers={"X-Admin-Token": "admin-test"})
+    r = client.get("/admin/audits", headers={"X-Admin-Token": "admin-test-token-0123456789abcdefghij"})
     assert r.status_code == 200
     (row,) = r.json()
     assert row["audit_id"] == audit_id and row["status"] == "done"
@@ -878,8 +880,8 @@ def test_cleanup_requires_token_and_deletes_only_old_unrequested(client, llm, ma
     token = login(client, mailer)
     recent = start_audit(client, llm, token)
     assert client.post("/jobs/cleanup").status_code == 401
-    assert client.post("/jobs/cleanup", headers={"X-Jobs-Token": "admin-test"}).status_code == 401
-    r = client.post("/jobs/cleanup", headers={"X-Jobs-Token": "jobs-test"})
+    assert client.post("/jobs/cleanup", headers={"X-Jobs-Token": "admin-test-token-0123456789abcdefghij"}).status_code == 401
+    r = client.post("/jobs/cleanup", headers={"X-Jobs-Token": "jobs-test-token-0123456789abcdefghijk"})
     assert r.json() == {"deleted": 1}
     assert store.load_audit(old) is None
     assert store.load_audit(reported) is not None
@@ -893,9 +895,9 @@ def test_cleanup_deletes_reported_audits_after_twelve_months(client, llm, mailer
                 headers=auth(token))
     tok = store.report_request_for_audit(reported).token
     clock.now = NOW + timedelta(days=364)
-    assert client.post("/jobs/cleanup", headers={"X-Jobs-Token": "jobs-test"}).json() == {"deleted": 0}
+    assert client.post("/jobs/cleanup", headers={"X-Jobs-Token": "jobs-test-token-0123456789abcdefghijk"}).json() == {"deleted": 0}
     clock.now = NOW + timedelta(days=366)
-    assert client.post("/jobs/cleanup", headers={"X-Jobs-Token": "jobs-test"}).json() == {"deleted": 1}
+    assert client.post("/jobs/cleanup", headers={"X-Jobs-Token": "jobs-test-token-0123456789abcdefghijk"}).json() == {"deleted": 1}
     assert store.load_audit(reported) is None
     assert client.get(f"/reports/{tok}").status_code == 404
     assert not store.contact_exists("ana@acme.it")
@@ -924,7 +926,7 @@ def test_report_rejects_control_characters(client, llm, mailer, field, value):
 
 
 def test_notification_subject_is_one_line():
-    from audit.api import one_line
+    from audit.http import one_line
 
     assert one_line("Acme\r\nBcc: x@y.it") == "Acme Bcc: x@y.it"
     assert one_line("Rossi & Figli Srl") == "Rossi & Figli Srl"
@@ -979,3 +981,128 @@ def test_create_app_refuses_without_api_key_or_mailer(cfg, store, llm, mailer):
     keyed = cfg.model_copy(update={"anthropic_api_key": "sk-test", "smtp_host": "smtp.test",
                                    "mail_from": "audit@example.test"})
     assert create_app(settings=keyed, store=store) is not None  # builds, sends nothing
+
+
+# --- review fixes: proxy hops, body size, configuration ----------------------------------------
+
+def test_client_ip_with_two_proxy_hops():
+    from starlette.requests import Request as StarletteRequest
+
+    from audit.http import client_ip
+
+    def req(headers):
+        return StarletteRequest({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers],
+                                 "client": ("5.5.5.5", 1)})
+
+    two = [("x-forwarded-for", "6.6.6.6, 1.1.1.1, 2.2.2.2")]
+    assert client_ip(req(two), 2) == "1.1.1.1"  # the proxy in front of Render wrote 2.2.2.2
+    assert client_ip(req([("x-forwarded-for", "2.2.2.2")]), 2) == "5.5.5.5"  # too short: the peer
+
+
+def test_admin_client_ip_shows_what_the_service_receives(client):
+    assert client.get("/admin/client-ip").status_code == 401
+    r = client.get("/admin/client-ip", headers={"X-Admin-Token": "admin-test-token-0123456789abcdefghij",
+                                                 "X-Forwarded-For": "1.2.3.4, 9.9.9.9"})
+    assert r.json() == {"x_forwarded_for": "1.2.3.4, 9.9.9.9", "peer": "testclient",
+                        "proxy_hops": 1, "chosen": "9.9.9.9"}
+
+
+def test_body_over_64_kb_refused_with_content_length(client):
+    big = b'{"email": "' + b"a" * (65 * 1024) + b'@x.it", "lang": "it"}'
+    r = client.post("/access/code", content=big, headers={"Content-Type": "application/json",
+                                                          "Origin": SITE})
+    assert (r.status_code, r.json()) == (413, {"error": "too_large"})
+    assert r.headers["access-control-allow-origin"] == SITE  # the page can read the error
+
+
+def test_body_over_64_kb_refused_when_streamed(client):
+    def chunks():  # no Content-Length: sent chunked
+        for _ in range(80):
+            yield b"x" * 1024
+
+    r = client.post("/access/code", content=chunks(), headers={"Content-Type": "application/json"})
+    assert (r.status_code, r.json()) == (413, {"error": "too_large"})
+
+
+def test_body_under_limit_still_reaches_the_route(client, mailer):
+    assert login(client, mailer)  # an ordinary request is replayed intact
+
+
+def test_create_app_refuses_memory_store_unless_allowed(cfg, llm, mailer):
+    from audit.config import ConfigError
+
+    with pytest.raises(ConfigError, match="DATABASE_URL"):
+        create_app(settings=cfg, llm=llm, mailer=mailer)
+    dev = cfg.model_copy(update={"allow_memory_store": True})
+    assert create_app(settings=dev, llm=llm, mailer=mailer) is not None
+
+
+def test_app_from_env_stops_with_short_message(monkeypatch, capsys):
+    import logging
+
+    from audit import api
+
+    for k in ("SESSION_SECRET", "ADMIN_TOKEN", "JOBS_TOKEN", "PUBLIC_BASE_URL", "NOTIFY_EMAIL",
+              "DATABASE_URL", "ANTHROPIC_API_KEY", "SMTP_HOST", "MAIL_FROM"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("SESSION_SECRET", "short-but-secret")
+    monkeypatch.setenv("SMTP_PORT", "")
+    logger = logging.getLogger("audit")
+    monkeypatch.setattr(logger, "handlers", [])
+    monkeypatch.setattr(logger, "propagate", True)
+    monkeypatch.setattr(logger, "level", logger.level)
+    with pytest.raises(SystemExit) as info:
+        api.app_from_env()
+    assert info.value.code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("The service cannot start:")
+    assert "SESSION_SECRET: is too short" in err and "ADMIN_TOKEN: is not set" in err
+    assert "short-but-secret" not in err and "Traceback" not in err
+
+
+def test_unreachable_database_reported_without_the_url(cfg, llm, mailer, monkeypatch):
+    import psycopg
+
+    from audit.config import ConfigError
+    from audit.store import PgStore
+
+    url = "postgresql://user:hunter2@127.0.0.1:1/nodb"
+
+    def fail(self):  # what the driver says may quote the connection string
+        raise psycopg.OperationalError(f"connection failed: {url}")
+
+    monkeypatch.setattr(PgStore, "apply_schema", fail)
+    app = create_app(settings=cfg.model_copy(update={"database_url": url}), llm=llm, mailer=mailer)
+    with pytest.raises(ConfigError) as info:
+        with TestClient(app):
+            pass
+    assert "DATABASE_URL: cannot reach the database" in str(info.value)
+    assert "hunter2" not in str(info.value)
+
+
+def test_parallel_map_builds_cannot_pass_the_quota(client, llm, mailer, store):
+    token = login(client, mailer)
+    ids = [start_audit(client, llm, token) for _ in range(3)]  # quota 2 + one unbuilt
+    for audit_id in ids:
+        finish_interview(client, llm, token, audit_id)
+    assert store.claim_map_build(ids[0]) and store.claim_map_build(ids[1])  # two builds running
+    r = client.post(f"/audits/{ids[2]}/map", headers=auth(token))
+    assert (r.status_code, r.json()) == (403, {"error": "quota"})
+    assert store.load_audit(ids[2]).status == "interview"
+
+
+def test_alias_shares_the_quota(client, llm, mailer):
+    token = login(client, mailer, email="ana@acme.it")
+    built_audit(client, llm, token)
+    built_audit(client, llm, token)
+    alias = login(client, mailer, email="ana+2@acme.it", ip="1.2.3.5")
+    r = client.post("/audits", json={"process_text": PROCESS, "sector": "x", "size": "y", "lang": "it"},
+                    headers=auth(alias))
+    assert (r.status_code, r.json()) == (403, {"error": "quota"})
+
+
+def test_report_page_headers(client, llm, mailer):
+    from audit.routes.report_routes import REPORT_HEADERS
+
+    assert REPORT_HEADERS["Referrer-Policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in REPORT_HEADERS["Content-Security-Policy"]

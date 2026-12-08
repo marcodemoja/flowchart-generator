@@ -21,7 +21,8 @@ jobs:
           JOBS_TOKEN: ${{ secrets.JOBS_TOKEN }}
         run: |
           if [ -z "$AUDIT_API_URL" ] || [ -z "$JOBS_TOKEN" ]; then
-            echo "::notice::AUDIT_API_URL or JOBS_TOKEN is not set: cleanup skipped."
-            exit 0
+            # Fail, so the missing cleanup shows as a red run: the page promises the deletion.
+            echo "::error::AUDIT_API_URL or JOBS_TOKEN is not set in the repository secrets: no data was deleted."
+            exit 1
           fi
           curl -fsS -X POST "$AUDIT_API_URL/jobs/cleanup" -H "X-Jobs-Token: $JOBS_TOKEN"

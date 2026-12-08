@@ -53,6 +53,12 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def billed_tokens(input_tokens: int, output_tokens: int, cache_read: int, cache_write: int) -> int:
+    """Tokens counted against the budgets. `input_tokens` excludes cached tokens, so cache writes
+    count in full and cache reads at a tenth (their price is a tenth of normal input)."""
+    return input_tokens + output_tokens + cache_write + -(-cache_read // 10)
+
+
 class BudgetMeter:
     def __init__(self, store: UsageStore, settings: Settings, clock=_utc_now):
         self.store = store
@@ -82,22 +88,6 @@ class BudgetMeter:
             log.warning("daily token use passed 50%% of the budget: %d of %d", used, budget)
 
 
-class FakeLLM:
-    """Test double: replies are consumed in order per schema; Exceptions are raised."""
-
-    def __init__(self, replies: dict[type, list[BaseModel | Exception]]):
-        self.replies = {k: list(v) for k, v in replies.items()}
-        self.calls: list[tuple[type, str, str]] = []
-
-    def ask(self, *, system: str, user: str, schema: type[T], audit_id: str) -> T:
-        self.calls.append((schema, system, user))
-        queue = self.replies.get(schema)
-        if not queue:
-            raise AssertionError(f"FakeLLM has no reply left for {schema.__name__}")
-        item = queue.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        return item  # type: ignore[return-value]
 
 
 class AnthropicLLM:
@@ -144,13 +134,14 @@ class AnthropicLLM:
             self.meter.check(audit_id)
             response = self.client.messages.create(**request)
             usage = response.usage
-            self.meter.record(audit_id, usage.input_tokens + usage.output_tokens)
+            cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
+            cache_write = getattr(usage, "cache_creation_input_tokens", 0) or 0
+            self.meter.record(audit_id, billed_tokens(usage.input_tokens, usage.output_tokens,
+                                                      cache_read, cache_write))
             log.info(
                 "llm_call kind=%s model=%s in=%d out=%d cache_read=%d cache_write=%d audit=%s",
                 schema.__name__, self.model, usage.input_tokens, usage.output_tokens,
-                getattr(usage, "cache_read_input_tokens", 0) or 0,
-                getattr(usage, "cache_creation_input_tokens", 0) or 0,
-                audit_id,
+                cache_read, cache_write, audit_id,
             )
             if response.stop_reason == "refusal":
                 raise LLMOutputError(f"model refused for {schema.__name__}")

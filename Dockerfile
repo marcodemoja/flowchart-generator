@@ -9,13 +9,16 @@ RUN apt-get update \
 RUN useradd --create-home --uid 10001 app
 WORKDIR /app
 
+COPY requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.lock
 COPY pyproject.toml ./
 COPY audit ./audit
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --no-deps .
 
 USER app
 ENV PORT=8000
 EXPOSE 8000
 
+# app_from_env stops with a short list of variables to fix when the configuration is wrong.
 # No access log: private report links carry their token in the URL path.
-CMD ["sh", "-c", "exec uvicorn audit.api:create_app --factory --host 0.0.0.0 --port ${PORT:-8000} --no-access-log"]
+CMD ["sh", "-c", "exec uvicorn audit.api:app_from_env --factory --host 0.0.0.0 --port ${PORT:-8000} --no-access-log"]

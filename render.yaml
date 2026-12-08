@@ -6,28 +6,24 @@ services:
     plan: starter
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
+    # Only the variables to fill in. Every other setting has a default (see the README table); an
+    # optional variable left empty on Render also uses its default.
     envVars:
       - key: DATABASE_URL
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
-      - key: INTERVIEW_MODEL
-        sync: false
-      - key: MAP_MODEL
-        sync: false
       - key: SESSION_SECRET
-        sync: false
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: JOBS_TOKEN
+        generateValue: true  # copy it into the GitHub secret JOBS_TOKEN for the cleanup workflow
       - key: ALLOWED_ORIGINS
-        sync: false
-      - key: PUBLIC_BASE_URL
-        sync: false
-      - key: SITE_BASE_URL
         sync: false
       - key: NOTIFY_EMAIL
         sync: false
       - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
         sync: false
       - key: SMTP_USER
         sync: false
@@ -35,23 +31,5 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
-      - key: AUDITS_PER_EMAIL
-        sync: false
       - key: PARTNERS
-        sync: false
-      - key: MAX_QUESTIONS
-        sync: false
-      - key: AUDIT_CALL_BUDGET
-        sync: false
-      - key: AUDIT_TOKEN_BUDGET
-        sync: false
-      - key: MAP_CALL_BUDGET
-        sync: false
-      - key: MAP_TOKEN_BUDGET
-        sync: false
-      - key: DAILY_TOKEN_BUDGET
-        sync: false
-      - key: ADMIN_TOKEN
-        sync: false
-      - key: JOBS_TOKEN
         sync: false

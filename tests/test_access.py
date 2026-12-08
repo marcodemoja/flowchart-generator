@@ -8,7 +8,8 @@ from audit.access import (
     AccessError, audits_left, read_session, request_code, verify_code,
 )
 from audit.interview import AuditState
-from audit.mailer import FakeMailer, build_message
+from audit.mailer import build_message
+from fakes import FakeMailer
 from audit.schemas import Build, ProcessMap
 from audit.store import MemoryStore
 
@@ -196,15 +197,15 @@ def test_email_case_insensitive(store, mailer, settings):
     assert store.contact_count() == 1 and token2
 
 
-def test_build_message_with_html_and_attachment():
+def test_build_message_with_attachment():
     msg = build_message(
-        sender="a@x.it", to="b@y.it", subject="S", text="plain", html="<p>hi</p>",
+        sender="a@x.it", to="b@y.it", subject="S", text="plain",
         attachments=[("r.pdf", b"%PDF", "application/pdf")],
     )
     assert msg["To"] == "b@y.it" and msg["From"] == "a@x.it" and msg["Subject"] == "S"
     parts = list(msg.walk())
     types = [p.get_content_type() for p in parts]
-    assert "text/plain" in types and "text/html" in types and "application/pdf" in types
+    assert "text/plain" in types and "application/pdf" in types
     pdf = next(p for p in parts if p.get_content_type() == "application/pdf")
     assert pdf.get_filename() == "r.pdf" and pdf.get_payload(decode=True) == b"%PDF"
 
@@ -244,14 +245,15 @@ def test_at_most_five_comparisons_per_code(store, mailer, settings, monkeypatch)
 
 def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
     import smtplib
+    import ssl
 
     from audit.mailer import SmtpMailer
 
     made = []
 
     class FakeSmtp:
-        def __init__(self, kind):
-            self.kind, self.calls = kind, []
+        def __init__(self, kind, context=None):
+            self.kind, self.calls, self.context = kind, [], context
             made.append(self)
 
         def __enter__(self):
@@ -260,8 +262,9 @@ def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
         def __exit__(self, *a):
             return False
 
-        def starttls(self):
+        def starttls(self, context=None):
             self.calls.append("starttls")
+            self.context = context
 
         def login(self, u, p):
             self.calls.append(("login", u, p))
@@ -269,13 +272,15 @@ def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
         def send_message(self, msg):
             self.calls.append("send")
 
-    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: FakeSmtp("ssl"))
+    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: FakeSmtp("ssl", k.get("context")))
     monkeypatch.setattr(smtplib, "SMTP", lambda *a, **k: FakeSmtp("plain"))
     base = dict(smtp_host="h", smtp_user="u", smtp_password="p", mail_from="f@x.it")
     SmtpMailer(settings.model_copy(update=dict(smtp_port=465, **base))).send(to="a@x.it", subject="s", text="t")
     SmtpMailer(settings.model_copy(update=dict(smtp_port=587, **base))).send(to="a@x.it", subject="s", text="t")
     assert (made[0].kind, made[0].calls) == ("ssl", [("login", "u", "p"), "send"])
     assert (made[1].kind, made[1].calls) == ("plain", ["starttls", ("login", "u", "p"), "send"])
+    for server in made:  # the certificate and the host name are verified on both ports
+        assert server.context.verify_mode == ssl.CERT_REQUIRED and server.context.check_hostname
 
 
 def test_disposable_list_is_clean_and_not_tiny():
@@ -284,3 +289,41 @@ def test_disposable_list_is_clean_and_not_tiny():
     domains = _disposable()
     assert len(domains) >= 60
     assert all("." in d and d == d.strip().lower() and not d.startswith("#") for d in domains)
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("Ana+audit1@Acme.it", "ana@acme.it"),
+    ("ana+x+y@acme.it", "ana@acme.it"),
+    ("a.n.a+z@gmail.com", "ana@gmail.com"),
+    ("a.n.a@acme.it", "a.n.a@acme.it"),  # dots matter outside Gmail
+])
+def test_aliases_count_as_one_mailbox(raw, expected):
+    from audit.access import normalize_email
+
+    assert normalize_email(raw) == expected
+
+
+def test_plus_only_local_part_is_invalid():
+    from audit.access import AccessError, normalize_email
+
+    with pytest.raises(AccessError):
+        normalize_email("+tag@acme.it")
+
+
+def test_daily_cap_on_all_codes(settings, monkeypatch):
+    from datetime import datetime, timezone
+
+    from audit import access
+    from fakes import FakeMailer
+    from audit.store import MemoryStore
+
+    now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    store, mailer = MemoryStore(clock=lambda: now), FakeMailer()
+    monkeypatch.setattr(access, "CODES_PER_DAY", 3)
+    for i in range(3):
+        access.request_code(f"u{i}@acme.it", "it", f"10.0.0.{i}", store=store, mailer=mailer,
+                            settings=settings, now=now)
+    with pytest.raises(access.AccessError, match="too_many_codes"):
+        access.request_code("u9@acme.it", "it", "10.0.0.9", store=store, mailer=mailer,
+                            settings=settings, now=now)
+    assert len(mailer.sent) == 3
