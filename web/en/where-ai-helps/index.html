@@ -34,32 +34,34 @@
 <!-- ===== start ===== -->
 <section data-screen="start">
   <h1 tabindex="-1">Where does AI help?</h1>
-  <p class="audit-lead">Describe one work process in about ten minutes. You get a <strong>process map</strong>: for each step, whether it is best handled by software rules, by AI or by a person, with the hours you can free up and the size of the work.</p>
+  <p class="audit-lead">Describe one work process and get the map that shows, step by step, where software rules fit, where AI fits and where a person is needed. From there you can ask for a quote.</p>
 
-  <section class="audit-block">
-    <h2>What you get</h2>
-    <ul class="audit-plain-list">
-      <li>The map of the steps, each with its role: software rules, AI or person.</li>
-      <li>Where needed, the check it calls for: software rules or human review.</li>
-      <li>An estimate of the hours per month, today and after, with the figures behind it.</li>
-      <li>The size of the work, and what is worth buying or building.</li>
-      <li>If you like, the report as a PDF to your email.</li>
-    </ul>
-    <p><strong>It takes about 10 minutes:</strong> a short description, a quick email check, 6 to 10 questions, an optional example.</p>
-  </section>
+  <h2 class="audit-how-title" id="audit-how">How it works</h2>
+  <ol class="audit-how" aria-labelledby="audit-how">
+    <li><h3>Describe the process</h3><p>Explain in a few sentences how it works today.</p></li>
+    <li><h3>Confirm your email</h3><p>Enter the 6-digit code you receive.</p></li>
+    <li><h3>Get the map</h3><p>Answer a few questions and see the role of each step.</p></li>
+    <li><h3>Send the report</h3><p>You receive it as a PDF and start your quote request.</p></li>
+  </ol>
+
+  <div class="audit-actions audit-start-actions">
+    <button class="btn pri" type="button" data-action="begin">Get started</button>
+    <span class="audit-small">It takes about 10 minutes.</span>
+  </div>
 
   <section class="audit-block" data-example hidden>
     <h2>An example map</h2>
-    <p>A complete map for quote requests. It is a fixed example: it uses no AI.</p>
+    <p>The quote request process, already analysed.</p>
     <div class="audit-scene" data-example-scene></div>
-    <div data-example-list></div>
+    <details class="audit-more">
+      <summary>Read the example as a list</summary>
+      <div data-example-list></div>
+    </details>
   </section>
 
-  <p class="audit-notice" data-t="estimate_notice"></p>
-
   <!-- REVIEW: privacy copy needs a qualified check before launch -->
-  <section class="audit-block audit-privacy">
-    <h2>Your data</h2>
+  <details class="audit-more audit-privacy">
+    <summary>How we handle your data</summary>
     <ul class="audit-plain-list">
       <li>We store your email, your answers and the map.</li>
       <li>The text you write is processed by an AI provider, to ask the questions and build the map.</li>
@@ -68,9 +70,7 @@
       <li>We use your contact to send you the report and one follow-up message only.</li>
       <li>Don't paste personal data of other people, such as customers' names or contact details.</li>
     </ul>
-  </section>
-
-  <div class="audit-actions"><button class="btn pri" type="button" data-action="begin">Get started</button></div>
+  </details>
 </section>
 
 <!-- ===== email (after the process, before any AI call) ===== -->

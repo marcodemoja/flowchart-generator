@@ -34,32 +34,34 @@
 <!-- ===== start ===== -->
 <section data-screen="start">
   <h1 tabindex="-1">Dove serve l'AI?</h1>
-  <p class="audit-lead">Descrivi un processo di lavoro in circa dieci minuti. Ricevi la <strong>mappa del processo</strong>: per ogni passaggio, se conviene affidarlo a regole software, all'AI o a una persona, con le ore che puoi liberare e la dimensione dell'intervento.</p>
+  <p class="audit-lead">Descrivi un processo di lavoro e ottieni la mappa che mostra, passaggio per passaggio, dove servono regole software, dove l'AI e dove una persona. Da lì puoi chiedere un preventivo.</p>
 
-  <section class="audit-block">
-    <h2>Cosa ricevi</h2>
-    <ul class="audit-plain-list">
-      <li>La mappa dei passaggi, ognuno con il suo ruolo: regole software, AI o persona.</li>
-      <li>Dove serve, il controllo previsto: regole software o revisione umana.</li>
-      <li>Una stima delle ore al mese, oggi e dopo, con le cifre da cui nasce.</li>
-      <li>La dimensione dell'intervento, e cosa conviene acquistare o costruire.</li>
-      <li>Se vuoi, il rapporto in PDF alla tua email.</li>
-    </ul>
-    <p><strong>Ti servono circa 10 minuti:</strong> una breve descrizione, la conferma della tua email, da 6 a 10 domande, un esempio facoltativo.</p>
-  </section>
+  <h2 class="audit-how-title" id="audit-how">Come funziona</h2>
+  <ol class="audit-how" aria-labelledby="audit-how">
+    <li><h3>Descrivi il processo</h3><p>Racconta in poche frasi come funziona oggi.</p></li>
+    <li><h3>Conferma la tua email</h3><p>Inserisci il codice di 6 cifre che ti arriva.</p></li>
+    <li><h3>Ottieni la mappa</h3><p>Rispondi a qualche domanda e vedi il ruolo di ogni passaggio.</p></li>
+    <li><h3>Invia il rapporto</h3><p>Lo ricevi in PDF e avvii la richiesta di preventivo.</p></li>
+  </ol>
+
+  <div class="audit-actions audit-start-actions">
+    <button class="btn pri" type="button" data-action="begin">Inizia</button>
+    <span class="audit-small">Servono circa 10 minuti.</span>
+  </div>
 
   <section class="audit-block" data-example hidden>
     <h2>Un esempio di mappa</h2>
-    <p>Una mappa completa per le richieste di preventivo. È un esempio fisso: non usa l'AI.</p>
+    <p>Il processo delle richieste di preventivo, già analizzato.</p>
     <div class="audit-scene" data-example-scene></div>
-    <div data-example-list></div>
+    <details class="audit-more">
+      <summary>Leggi l'esempio in elenco</summary>
+      <div data-example-list></div>
+    </details>
   </section>
 
-  <p class="audit-notice" data-t="estimate_notice"></p>
-
   <!-- REVIEW: privacy copy needs a qualified check before launch -->
-  <section class="audit-block audit-privacy">
-    <h2>I tuoi dati</h2>
+  <details class="audit-more audit-privacy">
+    <summary>Come trattiamo i tuoi dati</summary>
     <ul class="audit-plain-list">
       <li>Salviamo la tua email, le tue risposte e la mappa.</li>
       <li>Il testo che scrivi viene elaborato da un fornitore di AI, per fare le domande e costruire la mappa.</li>
@@ -68,9 +70,7 @@
       <li>Usiamo il tuo contatto per mandarti il rapporto e per un solo messaggio di follow-up.</li>
       <li>Non incollare dati personali di altre persone, come nomi o recapiti di clienti.</li>
     </ul>
-  </section>
-
-  <div class="audit-actions"><button class="btn pri" type="button" data-action="begin">Inizia</button></div>
+  </details>
 </section>
 
 <!-- ===== email (after the process, before any AI call) ===== -->

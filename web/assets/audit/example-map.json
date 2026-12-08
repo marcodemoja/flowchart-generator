@@ -51,8 +51,8 @@
     },
     {
       "id": "s3",
-      "title": "Calcolare il totale con gli sconti",
-      "quote": "Calcoliamo il totale con gli sconti previsti dal listino.",
+      "title": "Calcolare il totale",
+      "quote": "Calcoliamo il totale di ogni preventivo dal listino.",
       "weight": 8,
       "applies_to_share": 1.0,
       "judgement": {
@@ -74,8 +74,8 @@
     },
     {
       "id": "s4",
-      "title": "Approvare lo sconto oltre il 10%",
-      "quote": "Circa 3 richieste su 10 hanno uno sconto oltre il 10%, e lì decide il titolare.",
+      "title": "Approvare le richieste fuori standard",
+      "quote": "Circa 3 richieste su 10 sono fuori standard, e lì decide il titolare.",
       "weight": 3,
       "applies_to_share": 0.3,
       "judgement": {
@@ -219,8 +219,8 @@
       },
       {
         "id": "s3",
-        "title": "Work out the total with discounts",
-        "quote": "We work out the total with the discounts set in the price list.",
+        "title": "Work out the total",
+        "quote": "We work out the total of each quote from the price list.",
         "weight": 8,
         "applies_to_share": 1.0,
         "judgement": {
@@ -242,8 +242,8 @@
       },
       {
         "id": "s4",
-        "title": "Approve discounts above 10%",
-        "quote": "About 3 requests in 10 have a discount above 10%, and there the owner decides.",
+        "title": "Approve non-standard requests",
+        "quote": "About 3 requests in 10 are non-standard, and there the owner decides.",
         "weight": 3,
         "applies_to_share": 0.3,
         "judgement": {
