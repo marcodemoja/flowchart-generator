@@ -144,3 +144,30 @@ body.audit .btn.lang{min-width:44px;padding:10px 14px}
   .audit-step-facts dd{margin-bottom:6px}
   .audit-actions .btn{flex:1 1 100%}
 }
+
+/* start page: the four visitor steps, then the example and the data notes folded away */
+.audit-how-title{margin-top:28px}
+.audit-how{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;counter-reset:how}
+.audit-how li{counter-increment:how;padding:14px 14px 12px;border:1px solid var(--line);border-radius:16px;background:rgba(18,32,58,.55)}
+.audit-how li::before{content:counter(how);display:block;font-size:30px;line-height:1;font-weight:800;color:var(--mut);
+  font-variant-numeric:tabular-nums;margin-bottom:10px}
+.audit-how h3{font-size:17px;font-weight:800;margin:0 0 4px}
+.audit-how p{margin:0;color:var(--mut);font-size:15px;line-height:1.45}
+.audit-start-actions{align-items:center;gap:10px 16px;margin-top:20px}
+.audit-more{margin:16px 0 0}
+.audit-more summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;gap:8px;color:var(--ink)}
+.audit-more summary::before{content:"+";font-weight:800;color:var(--mut);width:1em}
+.audit-more[open] summary::before{content:"–"}
+.audit-more summary::-webkit-details-marker{display:none}
+.audit-more.audit-privacy{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);color:var(--mut)}
+@media (max-width:720px){
+  .audit-how{grid-template-columns:1fr;gap:8px}
+  .audit-how li{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:start;padding:12px 14px}
+  .audit-how li::before{grid-row:1 / span 2;font-size:26px;margin:2px 0 0;min-width:.8em}
+  .audit-how h3,.audit-how p{grid-column:2}
+}
+@media (max-width:420px){.audit-start-actions .btn{flex:1 1 100%}}
+/* the keyboard step buttons float under the scene, so showing or hiding them never moves the page */
+.audit-scene-keys:focus-within{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:4;border:1px solid var(--line);
+  border-radius:14px;background:var(--bg);box-shadow:0 8px 30px rgba(0,0,0,.4)}
+body.audit details.audit-more{border:0;padding:0;background:none}

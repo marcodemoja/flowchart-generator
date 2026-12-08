@@ -628,6 +628,8 @@ test('example map canvas is present on the start page and the today/after switch
   page.on('pageerror', (e) => errors.push(String(e)));
   await mockApi(page);
   await page.goto(`${base}/it/dove-serve-ai/`);
+  // the start page is short: room below lets the scene scroll high enough for a panel under the row
+  await page.addStyleTag({ content: 'main{padding-bottom:600px!important}' });
   const example = page.locator('[data-example-scene]');
   await example.locator('canvas').waitFor();
   assert.equal(await example.getAttribute('data-view'), '3d');
