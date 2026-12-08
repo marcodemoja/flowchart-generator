@@ -757,7 +757,7 @@ def test_report_token_link_serves_html_and_pdf(client, llm, mailer, store):
     assert r.headers["cache-control"] == "private, no-store"
     assert r.headers["x-robots-tag"] == "noindex"
     assert r.headers["content-security-policy"] == (
-        "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'")
     r = client.get(f"/reports/{tok}.pdf")
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/pdf"
@@ -1076,3 +1076,31 @@ def test_unreachable_database_reported_without_the_url(cfg, llm, mailer, monkeyp
             pass
     assert "DATABASE_URL: cannot reach the database" in str(info.value)
     assert "hunter2" not in str(info.value)
+
+
+def test_parallel_map_builds_cannot_pass_the_quota(client, llm, mailer, store):
+    token = login(client, mailer)
+    ids = [start_audit(client, llm, token) for _ in range(3)]  # quota 2 + one unbuilt
+    for audit_id in ids:
+        finish_interview(client, llm, token, audit_id)
+    assert store.claim_map_build(ids[0]) and store.claim_map_build(ids[1])  # two builds running
+    r = client.post(f"/audits/{ids[2]}/map", headers=auth(token))
+    assert (r.status_code, r.json()) == (403, {"error": "quota"})
+    assert store.load_audit(ids[2]).status == "interview"
+
+
+def test_alias_shares_the_quota(client, llm, mailer):
+    token = login(client, mailer, email="ana@acme.it")
+    built_audit(client, llm, token)
+    built_audit(client, llm, token)
+    alias = login(client, mailer, email="ana+2@acme.it", ip="1.2.3.5")
+    r = client.post("/audits", json={"process_text": PROCESS, "sector": "x", "size": "y", "lang": "it"},
+                    headers=auth(alias))
+    assert (r.status_code, r.json()) == (403, {"error": "quota"})
+
+
+def test_report_page_headers(client, llm, mailer):
+    from audit.api import REPORT_HEADERS
+
+    assert REPORT_HEADERS["Referrer-Policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in REPORT_HEADERS["Content-Security-Policy"]

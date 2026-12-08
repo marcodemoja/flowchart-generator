@@ -23,6 +23,8 @@ CODE_TTL = timedelta(minutes=15)
 MAX_ATTEMPTS = 5
 CODES_PER_EMAIL_PER_DAY = 3
 CODES_PER_IP_PER_DAY = 10
+CODES_PER_DAY = 300  # all addresses together: caps the mail the service can be made to send
+DOTLESS_DOMAINS = {"gmail.com", "googlemail.com"}  # dots in the local part are ignored there
 SESSION_MAX_AGE = timedelta(days=7)
 MAX_EMAIL_LENGTH = 254
 
@@ -58,14 +60,21 @@ def _disposable() -> frozenset[str]:
 
 
 def normalize_email(email: str) -> str:
-    """Strip + lowercase and validate; raises AccessError("invalid_email")."""
+    """Strip, lowercase and validate; raises AccessError("invalid_email"). The "+tag" of an alias is
+    dropped (and dots for Gmail), so one mailbox counts as one address for the quotas: codes and
+    reports go to the mailbox itself."""
     e = email.strip().lower()
     if len(e) > MAX_EMAIL_LENGTH or not _EMAIL.fullmatch(e):
         raise AccessError("invalid_email")
-    domain = e.split("@")[1]
+    local, domain = e.split("@")
     if not all(_LABEL.fullmatch(label) for label in domain.split(".")):
         raise AccessError("invalid_email")
-    return e
+    local = local.split("+", 1)[0]
+    if domain in DOTLESS_DOMAINS:
+        local = local.replace(".", "")
+    if not local:
+        raise AccessError("invalid_email")
+    return f"{local}@{domain}"
 
 
 def _is_disposable(email: str) -> bool:
@@ -88,6 +97,8 @@ def request_code(
     if store.codes_sent_today(email=e) >= CODES_PER_EMAIL_PER_DAY:
         raise AccessError("too_many_codes")
     if store.codes_sent_today(ip=ip) >= CODES_PER_IP_PER_DAY:
+        raise AccessError("too_many_codes")
+    if store.codes_sent_today() >= CODES_PER_DAY:
         raise AccessError("too_many_codes")
     rng = rng or secrets.SystemRandom()
     code = f"{rng.randrange(10**6):06d}"

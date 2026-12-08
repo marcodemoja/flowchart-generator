@@ -288,3 +288,41 @@ def test_disposable_list_is_clean_and_not_tiny():
     domains = _disposable()
     assert len(domains) >= 60
     assert all("." in d and d == d.strip().lower() and not d.startswith("#") for d in domains)
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("Ana+audit1@Acme.it", "ana@acme.it"),
+    ("ana+x+y@acme.it", "ana@acme.it"),
+    ("a.n.a+z@gmail.com", "ana@gmail.com"),
+    ("a.n.a@acme.it", "a.n.a@acme.it"),  # dots matter outside Gmail
+])
+def test_aliases_count_as_one_mailbox(raw, expected):
+    from audit.access import normalize_email
+
+    assert normalize_email(raw) == expected
+
+
+def test_plus_only_local_part_is_invalid():
+    from audit.access import AccessError, normalize_email
+
+    with pytest.raises(AccessError):
+        normalize_email("+tag@acme.it")
+
+
+def test_daily_cap_on_all_codes(settings, monkeypatch):
+    from datetime import datetime, timezone
+
+    from audit import access
+    from audit.mailer import FakeMailer
+    from audit.store import MemoryStore
+
+    now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    store, mailer = MemoryStore(clock=lambda: now), FakeMailer()
+    monkeypatch.setattr(access, "CODES_PER_DAY", 3)
+    for i in range(3):
+        access.request_code(f"u{i}@acme.it", "it", f"10.0.0.{i}", store=store, mailer=mailer,
+                            settings=settings, now=now)
+    with pytest.raises(access.AccessError, match="too_many_codes"):
+        access.request_code("u9@acme.it", "it", "10.0.0.9", store=store, mailer=mailer,
+                            settings=settings, now=now)
+    assert len(mailer.sent) == 3

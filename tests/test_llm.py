@@ -275,3 +275,12 @@ def test_usage_log_cache_fields_default_to_zero(settings, caplog):
     with caplog.at_level(logging.INFO, logger="audit.llm"):
         ask(llm)
     assert "cache_read=0 cache_write=0" in caplog.text
+
+
+def test_billed_tokens_count_cache():
+    from audit.llm import billed_tokens
+
+    assert billed_tokens(100, 50, 0, 0) == 150
+    assert billed_tokens(100, 50, 1000, 0) == 250  # a cache read costs a tenth
+    assert billed_tokens(100, 50, 0, 2000) == 2150  # a cache write counts in full
+    assert billed_tokens(0, 0, 5, 0) == 1  # rounded up

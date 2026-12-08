@@ -94,7 +94,9 @@ class Store(Protocol):
     def audits_started_today_by_ip(self, ip: str) -> int: ...
     def load_audit(self, audit_id: str) -> AuditRow | None: ...
     def save_state(self, state: AuditState) -> None: ...
-    def claim_map_build(self, audit_id: str) -> bool: ...
+    def claim_map_build(self, audit_id: str, limit: int | None = None) -> bool: ...
+    # limit: refuse when the same email already has `limit` maps built or being built (atomic,
+    # so parallel builds cannot pass the quota together)
     def save_map(self, audit_id: str, m: ProcessMap) -> None: ...
     def release_map_build(self, audit_id: str) -> None: ...
     def save_report_request(self, audit_id: str, name: str, company: str, token: str) -> None: ...
@@ -240,17 +242,26 @@ class MemoryStore:
             if a:
                 a["state"] = state.model_dump(mode="json")
 
-    def claim_map_build(self, audit_id):
+    def claim_map_build(self, audit_id, limit=None):
         with self._lock:
             a = self._audits.get(audit_id)
             if not a:
                 return False
             now = self.clock()
-            stale = (
-                a["status"] == "building"
-                and (a["building_since"] is None or a["building_since"] < now - BUILD_STALE_AFTER)
-            )
-            if a["status"] == "interview" or stale:
+
+            def stale(x):
+                return x["status"] == "building" and (
+                    x["building_since"] is None or x["building_since"] < now - BUILD_STALE_AFTER)
+
+            if limit is not None:
+                used = sum(
+                    1 for k, x in self._audits.items()
+                    if k != audit_id and x["email"] == a["email"]
+                    and (x["status"] == "done" or (x["status"] == "building" and not stale(x)))
+                )
+                if used >= limit:
+                    return False
+            if a["status"] == "interview" or stale(a):
                 a["status"] = "building"
                 a["building_since"] = now
                 return True
@@ -516,16 +527,31 @@ class PgStore:
             (Jsonb(state.model_dump(mode="json")), state.audit_id),
         )
 
-    def claim_map_build(self, audit_id):
+    def claim_map_build(self, audit_id, limit=None):
         now = self.clock()
-        row = self._one(
-            "UPDATE audits SET status = 'building', building_since = %s WHERE id = %s"
-            " AND (status = 'interview' OR (status = 'building'"
-            " AND (building_since IS NULL OR building_since < %s)))"
-            " RETURNING id",
-            (now, audit_id, now - BUILD_STALE_AFTER),
-        )
-        return row is not None
+        stale_before = now - BUILD_STALE_AFTER
+        with self.pool.connection() as conn, conn.transaction():
+            owner = conn.execute("SELECT email FROM audits WHERE id = %s", (audit_id,)).fetchone()
+            if owner is None:
+                return False
+            if limit is not None:
+                # One claim at a time per email, so two parallel builds cannot both pass the count.
+                conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (owner[0],))
+                used = conn.execute(
+                    "SELECT count(*) FROM audits WHERE email = %s AND id <> %s AND (status = 'done'"
+                    " OR (status = 'building' AND building_since >= %s))",
+                    (owner[0], audit_id, stale_before),
+                ).fetchone()[0]
+                if used >= limit:
+                    return False
+            row = conn.execute(
+                "UPDATE audits SET status = 'building', building_since = %s WHERE id = %s"
+                " AND (status = 'interview' OR (status = 'building'"
+                " AND (building_since IS NULL OR building_since < %s)))"
+                " RETURNING id",
+                (now, audit_id, stale_before),
+            ).fetchone()
+            return row is not None
 
     def save_map(self, audit_id, m):
         self._exec(

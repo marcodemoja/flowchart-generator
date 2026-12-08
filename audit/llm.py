@@ -53,6 +53,12 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def billed_tokens(input_tokens: int, output_tokens: int, cache_read: int, cache_write: int) -> int:
+    """Tokens counted against the budgets. `input_tokens` excludes cached tokens, so cache writes
+    count in full and cache reads at a tenth (their price is a tenth of normal input)."""
+    return input_tokens + output_tokens + cache_write + -(-cache_read // 10)
+
+
 class BudgetMeter:
     def __init__(self, store: UsageStore, settings: Settings, clock=_utc_now):
         self.store = store
@@ -144,13 +150,14 @@ class AnthropicLLM:
             self.meter.check(audit_id)
             response = self.client.messages.create(**request)
             usage = response.usage
-            self.meter.record(audit_id, usage.input_tokens + usage.output_tokens)
+            cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
+            cache_write = getattr(usage, "cache_creation_input_tokens", 0) or 0
+            self.meter.record(audit_id, billed_tokens(usage.input_tokens, usage.output_tokens,
+                                                      cache_read, cache_write))
             log.info(
                 "llm_call kind=%s model=%s in=%d out=%d cache_read=%d cache_write=%d audit=%s",
                 schema.__name__, self.model, usage.input_tokens, usage.output_tokens,
-                getattr(usage, "cache_read_input_tokens", 0) or 0,
-                getattr(usage, "cache_creation_input_tokens", 0) or 0,
-                audit_id,
+                cache_read, cache_write, audit_id,
             )
             if response.stop_reason == "refusal":
                 raise LLMOutputError(f"model refused for {schema.__name__}")

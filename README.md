@@ -92,7 +92,7 @@ build it once with `docker build -t audit .` before the first deploy).
 4. Turn on the daily cleanup. `.github/workflows/cleanup.yml` calls `POST /jobs/cleanup` every day (and on demand
    from the Actions tab). In the GitHub repository settings add two repository secrets: `AUDIT_API_URL` (the
    service URL, no trailing slash) and `JOBS_TOKEN` (the same value as on Render). Until both are set the workflow
-   skips with a notice. The cleanup deletes audits without a report request after 90 days and audits with one
+   fails (red run), because no data is deleted. The cleanup deletes audits without a report request after 90 days and audits with one
    (and their report links) after 12 months, as the page promises.
 5. Check `GET /health` returns `{"ok":true}`.
 6. Check the client address once on the live service. The per-network limits (codes and audits) use the

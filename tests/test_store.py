@@ -381,3 +381,19 @@ def test_delete_stale_removes_reported_audits_after_a_year(store, clock):
     assert store.load_audit("mid-report") is not None
     assert store.report_request_by_token("tok-mid") is not None
     assert not store.contact_exists("old@b.it")
+
+
+def test_claim_with_limit_counts_done_and_fresh_builds(store):
+    for i in (1, 2, 3):
+        store.create_audit(make_state(f"a{i}"), "a@b.it", None)
+    store.create_audit(make_state("o1"), "other@b.it", None)
+    assert store.claim_map_build("a1", limit=2) is True  # building
+    assert store.claim_map_build("a2", limit=2) is True  # building, in parallel
+    assert store.claim_map_build("a3", limit=2) is False  # two already used or in progress
+    assert store.load_audit("a3").status == "interview"
+    assert store.claim_map_build("o1", limit=2) is True  # another email is not affected
+    store.release_map_build("a2")  # a failed build frees its place
+    assert store.claim_map_build("a3", limit=2) is True
+    store.save_map("a1", make_map("a1"))
+    store.release_map_build("a3")
+    assert store.claim_map_build("a3", limit=1) is False  # a1 is done

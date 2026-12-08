@@ -44,7 +44,9 @@ AUDITS_PER_IP_PER_DAY = 6  # POST /audits from one network address per UTC day
 REPORT_HEADERS = {
     "Cache-Control": "private, no-store",
     "X-Robots-Tag": "noindex",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+                               "frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",  # the private token is in the URL
 }
 ACCESS_STATUS = {
     "invalid_email": 422, "disposable": 422, "too_many_codes": 429, "wrong_code": 400,
@@ -399,10 +401,13 @@ def create_app(
                 return stored
             raise ApiError(403, "quota")
         daily_ceiling()
-        if not store.claim_map_build(audit_id):
+        if not store.claim_map_build(audit_id, limit=_quota(s, settings)):
             stored = _stored_map(audit_id)
             if stored is not None:
                 return stored
+            current = store.load_audit(audit_id)
+            if current is not None and current.status == "interview":  # refused by the quota
+                raise ApiError(403, "quota")
             raise ApiError(409, "building")
         saved = False
         try:
