@@ -13,11 +13,6 @@ def missing_facts(f: Facts) -> list[FactKey]:
     return [k for k in FACT_ORDER if getattr(f, k) is None]
 
 
-def unknown_facts(f: Facts) -> list[FactKey]:
-    """Facts the visitor said they do not know."""
-    return [k for k in FACT_ORDER if getattr(f, k) == UNKNOWN]
-
-
 def interview_done(f: Facts, asked: int, max_questions: int) -> bool:
     return not missing_facts(f) or asked >= max_questions
 

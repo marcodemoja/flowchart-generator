@@ -1,6 +1,6 @@
 import pytest
 
-from audit.facts import FACT_ORDER, enough_for_map, interview_done, missing_facts, unknown_facts
+from audit.facts import FACT_ORDER, enough_for_map, interview_done, missing_facts
 from audit.schemas import UNKNOWN, Facts
 
 FULL = dict(
@@ -23,10 +23,6 @@ def test_missing_facts_in_order():
     assert missing_facts(Facts(**FULL)) == []
 
 
-def test_unknown_facts():
-    f = Facts(trigger=UNKNOWN, volume_per_week=UNKNOWN, systems=UNKNOWN, people="Anna")
-    assert unknown_facts(f) == ["trigger", "volume_per_week", "systems"]
-    assert unknown_facts(Facts()) == []
 
 
 def test_interview_done_when_nothing_missing():

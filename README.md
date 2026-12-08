@@ -122,7 +122,7 @@ The visitor pages live in this repo under `web/` and are copied into the site re
 branch in the site repository and is done only when Marco asks.
 
 1. Copy `web/it/dove-serve-ai`, `web/en/where-ai-helps` and `web/assets/audit` into the site's source.
-2. Set `AUDIT_CONFIG.apiBase` to the Render service URL.
+2. Set `apiBase` in `web/assets/audit/config.js` to the Render service URL (one file for both pages).
 3. Add the site origin to `ALLOWED_ORIGINS` on the service.
 4. Add the menu link and the Portfolio plate.
 

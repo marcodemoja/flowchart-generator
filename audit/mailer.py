@@ -10,7 +10,7 @@ from audit.config import Settings
 
 class Mailer(Protocol):
     def send(
-        self, *, to: str, subject: str, text: str, html: str | None = None,
+        self, *, to: str, subject: str, text: str,
         attachments: list[tuple[str, bytes, str]] = (),
     ) -> None: ...
 
@@ -19,16 +19,14 @@ class FakeMailer:
     def __init__(self) -> None:
         self.sent: list[dict] = []
 
-    def send(self, *, to, subject, text, html=None, attachments=()):
+    def send(self, *, to, subject, text, attachments=()):
         self.sent.append(
-            {"to": to, "subject": subject, "text": text, "html": html,
-             "attachments": list(attachments)}
+            {"to": to, "subject": subject, "text": text, "attachments": list(attachments)}
         )
 
 
 def build_message(
-    *, sender: str, to: str, subject: str, text: str, html: str | None = None,
-    attachments=(),
+    *, sender: str, to: str, subject: str, text: str, attachments=(),
 ) -> EmailMessage:
     """attachments: (filename, content, mime type like "application/pdf")."""
     msg = EmailMessage()
@@ -36,8 +34,6 @@ def build_message(
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(text)
-    if html is not None:
-        msg.add_alternative(html, subtype="html")
     for filename, content, mime in attachments:
         maintype, _, subtype = mime.partition("/")
         msg.add_attachment(
@@ -51,11 +47,10 @@ class SmtpMailer:
     def __init__(self, settings: Settings):
         self.settings = settings
 
-    def send(self, *, to, subject, text, html=None, attachments=()):
+    def send(self, *, to, subject, text, attachments=()):
         s = self.settings
         msg = build_message(
-            sender=s.mail_from, to=to, subject=subject, text=text, html=html,
-            attachments=attachments,
+            sender=s.mail_from, to=to, subject=subject, text=text, attachments=attachments,
         )
         # Verify the server certificate and host name: without a context smtplib encrypts but accepts
         # any certificate, so anyone on the network could read the password, codes and reports.

@@ -196,15 +196,15 @@ def test_email_case_insensitive(store, mailer, settings):
     assert store.contact_count() == 1 and token2
 
 
-def test_build_message_with_html_and_attachment():
+def test_build_message_with_attachment():
     msg = build_message(
-        sender="a@x.it", to="b@y.it", subject="S", text="plain", html="<p>hi</p>",
+        sender="a@x.it", to="b@y.it", subject="S", text="plain",
         attachments=[("r.pdf", b"%PDF", "application/pdf")],
     )
     assert msg["To"] == "b@y.it" and msg["From"] == "a@x.it" and msg["Subject"] == "S"
     parts = list(msg.walk())
     types = [p.get_content_type() for p in parts]
-    assert "text/plain" in types and "text/html" in types and "application/pdf" in types
+    assert "text/plain" in types and "application/pdf" in types
     pdf = next(p for p in parts if p.get_content_type() == "application/pdf")
     assert pdf.get_filename() == "r.pdf" and pdf.get_payload(decode=True) == b"%PDF"
 

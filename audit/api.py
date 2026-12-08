@@ -238,6 +238,7 @@ def create_app(
             try:
                 owned_pg.apply_schema()
             except Exception as exc:  # the driver's message may quote the connection string
+                owned_pg.close()
                 log.error("DATABASE_URL: cannot reach the database or apply the schema (%s)",
                           type(exc).__name__)
                 raise ConfigError([f"DATABASE_URL: cannot reach the database ({type(exc).__name__})"]

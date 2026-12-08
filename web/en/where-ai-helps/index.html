@@ -14,9 +14,10 @@
 <link rel="alternate" hreflang="it" href="https://marcodemoja.github.io/it/dove-serve-ai/">
 <link rel="alternate" hreflang="en" href="https://marcodemoja.github.io/en/where-ai-helps/">
 <script>
-  // apiBase is set at deploy time (the audit service URL).
-  window.AUDIT_CONFIG = {apiBase: "", lang: "en", partnerParam: "p"};
+  // The service URL is set in /assets/audit/config.js.
+  window.AUDIT_CONFIG = {lang: "en"};
 </script>
+<script src="/assets/audit/config.js" defer></script>
 <script src="/assets/audit/strings.en.js" defer></script>
 <script src="/assets/audit/api.js" defer></script>
 <script src="/assets/audit/render.js" defer></script>
