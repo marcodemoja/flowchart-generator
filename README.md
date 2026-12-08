@@ -121,6 +121,20 @@ build it once with `docker build -t audit .` before the first deploy).
    `chosen` must be your own address. If it is a proxy address instead, look at `x_forwarded_for`: count
    from the right to your address and set `PROXY_HOPS` to that number. It must never be `1.2.3.4`.
 
+## Testing a change to the rules or the prompts
+
+To see what a change does on a real case, build the map of a stored audit again from the same description
+and answers. Nothing is saved: the stored map, the audit's status and the visitor's quota stay as they are.
+It costs one map build and counts towards the daily token budget.
+
+    curl -s -X POST https://<service>/admin/audits/<audit id>/rebuild -H "X-Admin-Token: <ADMIN_TOKEN>"
+
+The answer holds the stored map (`before`) and the new one (`after`). The audit id is in `GET /admin/audits`
+or in the `audits` table. Each build also writes log lines with no visitor text: `map_quotes` (quotes kept
+and rejected), `map_check` (steps flagged by each check), `map_step` (the five answers, the rule that fired
+and how the step ended: `ok`, `rejudged`, `not_judged`, `dropped_flagged_twice`, `dropped_not_rejudged`) and
+`map_systems`.
+
 ## Site hand-off
 
 The visitor pages live in this repo under `web/` and are copied into the site repository. This is a separate

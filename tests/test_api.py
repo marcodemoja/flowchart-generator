@@ -1120,3 +1120,56 @@ def test_report_page_headers(client, llm, mailer):
 
     assert REPORT_HEADERS["Referrer-Policy"] == "no-referrer"
     assert "frame-ancestors 'none'" in REPORT_HEADERS["Content-Security-Policy"]
+
+
+# --- admin: rebuild a stored audit's map from the same answers --------------------------------------
+
+ADMIN = {"X-Admin-Token": "admin-test-token-0123456789abcdefghij"}
+
+
+def test_rebuild_requires_the_admin_token_and_a_known_audit(client, llm, mailer):
+    token = login(client, mailer)
+    audit_id = built_audit(client, llm, token)
+    assert client.post(f"/admin/audits/{audit_id}/rebuild").status_code == 401
+    assert client.post(f"/admin/audits/{audit_id}/rebuild", headers={"X-Admin-Token": "wrong"}).status_code == 401
+    assert client.post(f"/admin/audits/{audit_id}/rebuild", headers=auth(token)).status_code == 401
+    assert client.post("/admin/audits/nope/rebuild", headers=ADMIN).status_code == 404
+
+
+def test_rebuild_returns_the_new_map_and_leaves_the_stored_one_and_the_quota_alone(client, llm, mailer, store):
+    token = login(client, mailer)
+    audit_id = built_audit(client, llm, token)
+    before = store.load_audit(audit_id)
+    used = store.audits_used("ana@acme.it")
+    keys, ask = set(), llm.ask
+    llm.ask = lambda **kw: (keys.add(kw["audit_id"]), ask(**kw))[1]
+    queue_map(llm)
+    r = client.post(f"/admin/audits/{audit_id}/rebuild", headers=ADMIN)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["before"] == before.map.model_dump(mode="json")
+    assert body["after"]["audit_id"] == audit_id and len(body["after"]["steps"]) >= 3
+    assert all(s["role"] is None or 1 <= s["role"]["rule"] <= 6 for s in body["after"]["steps"])
+    after = store.load_audit(audit_id)
+    assert after.map == before.map and after.status == "done" and after.state == before.state
+    assert store.audits_used("ana@acme.it") == used
+    # its own usage key each time: the first build's map budget does not block a rebuild
+    assert len(keys) == 1 and next(iter(keys)).startswith(f"{audit_id}:rebuild-") and next(iter(keys)).endswith(":map")
+
+
+def test_rebuild_of_an_unfinished_audit_works_from_its_state(client, llm, mailer, store):
+    token = login(client, mailer)
+    audit_id = start_audit(client, llm, token)
+    finish_interview(client, llm, token, audit_id)
+    queue_map(llm)
+    r = client.post(f"/admin/audits/{audit_id}/rebuild", headers=ADMIN)
+    assert r.status_code == 200 and r.json()["before"] is None
+    assert store.load_audit(audit_id).status == "interview"
+
+
+def test_rebuild_ai_failure_is_502(client, llm, mailer):
+    token = login(client, mailer)
+    audit_id = built_audit(client, llm, token)
+    queue_error(llm, StepsProposal, LLMOutputError("bad output"))
+    r = client.post(f"/admin/audits/{audit_id}/rebuild", headers=ADMIN)
+    assert r.status_code == 502 and r.json()["error"] == "ai_unavailable"
