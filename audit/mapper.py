@@ -6,7 +6,7 @@ import logging
 import re
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from audit import i18n
 from audit.facts import FACT_ORDER, enough_for_map
@@ -45,7 +45,15 @@ class SystemNote(BaseModel):
     connection: Connection
 
 
+def _all_required(schema: dict) -> None:
+    """In the schema sent to the model every field is required: a field with a default here would be
+    optional there, and the model may then leave it out instead of answering."""
+    schema["required"] = list(schema.get("properties", {}))
+
+
 class StepJudgements(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_all_required)
+
     items: list[JudgedStep]
     main_finding: str = ""  # filled only when a rewrite of the finding is asked
     systems: list[SystemNote] = []  # how each tool in facts.systems connects; read from the first pass only
@@ -61,6 +69,8 @@ class StepFlag(BaseModel):
 
 
 class Verdict(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_all_required)
+
     unsupported_step_ids: list[str]
     finding_supported: bool
     flags: list[StepFlag] = []  # why each step in unsupported_step_ids was flagged

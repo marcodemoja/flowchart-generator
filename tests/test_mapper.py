@@ -479,3 +479,11 @@ def test_check_and_rejudge_prompts_name_the_claims():
                  '"reason"', "finding_problem", '"not_in_material"'):
         assert word in verify, word
     assert "unsupported_claims" in render(JUDGE_STEPS_SYSTEM, "it") + render(REJUDGE_ADDENDUM, "it")
+
+
+def test_the_model_must_answer_every_field_of_the_judgement_and_the_check():
+    import anthropic
+    for schema, fields in ((StepJudgements, {"items", "main_finding", "systems"}),
+                           (Verdict, {"unsupported_step_ids", "finding_supported", "flags", "finding_problem"})):
+        assert set(anthropic.transform_schema(schema)["required"]) == fields
+    assert Verdict(unsupported_step_ids=[], finding_supported=True).flags == []  # still optional in code
