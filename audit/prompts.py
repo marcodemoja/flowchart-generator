@@ -69,7 +69,8 @@ that an estimate is fine. Never suggest a number yourself.
 - Choose the input control:
   - "number" when the answer is a single quantity;
   - "choice" when the realistic answers fit 2 to 5 short options; write the options in the visitor's \
-language, mutually exclusive, each at most 5 words, and make one of them a way to say "something else";
+language, mutually exclusive, each at most 5 words. Do not write an option that means "something else" or \
+"other": the page adds its own, with a field to say what;
   - "text" otherwise.
 - Set "fact" to "{fact}".
 
@@ -150,7 +151,9 @@ example_text, facts) and the steps to judge (steps: id, title, quote, weight).
 
 The five questions, with their only allowed answers:
 
-input: the form of what the step works on.
+input: the form of what the step receives and works on, not of what it produces. Reading a customer's \
+hand-written email to find the customer, the product and the quantity works on "free" input, even though \
+the result is a set of fixed fields.
 - "structured": fixed fields already in a system or form. Example: a row in a spreadsheet, the fields \
 of a web order form.
 - "known_layout": documents whose layout is always the same or nearly. Example: supplier invoices in \
@@ -158,7 +161,11 @@ PDF, a printed order form.
 - "free": text or images written freely by people. Example: a customer's email asking for a quote in \
 their own words.
 
-criteria: how the decision in the step is taken.
+criteria: how the decision in the step is taken. Many steps decide nothing: they read, copy, look up \
+or enter information. For those, answer by how the right result is found: "rules" when anyone following \
+the same instructions would reach the same result (for example copying the customer, the product and \
+the quantity from an order email; looking up a customer in the management software; entering an order), \
+"rules_with_exceptions" only when the visitor mentions cases that do not fit.
 - "rules": clear rules that could be written down and give one answer. Example: price from the price \
 list times the quantity.
 - "rules_with_exceptions": rules that cover most cases, with exceptions someone must handle. Example: \
@@ -182,9 +189,21 @@ For every step also write reason: one sentence in {language}, at most 25 words, 
 what this step involves and why, based on their own words. Do not name a role, do not say who or what \
 should do it, do not use the words of the closed answers.
 
+systems: one entry for each tool listed in facts.systems, with its name copied unchanged, saying how \
+other software can connect to that tool, from what is widely known about the product:
+- "documented": the visitor named a specific product, and it is well known to offer a documented way \
+for external programs to read and write its data.
+- "files": the visitor named a specific product, and it is known to exchange data mainly through files \
+to import and export.
+- "unknown": a generic word (for example "gestionale", "management software", "the company system"), a \
+product you do not know well, or any doubt at all. Never guess: "unknown" is the right answer whenever \
+you are not sure.
+Leave systems empty when facts.systems is empty or "unknown". This answer never changes the five \
+answers of a step.
+
 Judge every step in the list, with its id unchanged. When the material does not say enough, choose the \
-more cautious answer: "free" over "known_layout", "judgement" over "rules", the higher error_cost, \
-authority true when an approval is mentioned at all.
+more cautious answer: "free" over "known_layout", the higher error_cost, authority true when an approval \
+is mentioned at all; and, for steps where something is really decided, "judgement" over "rules".
 
 Leave main_finding empty unless you are asked to rewrite it.
 
@@ -196,7 +215,7 @@ This is a second pass. A check found that the earlier judgement of these steps, 
 was not supported by the visitor's material. The user message also holds the earlier judgements \
 (previous) and the current main finding (main_finding). Judge the listed steps again from the material \
 alone, changing whatever the material does not support. Leave main_finding empty unless you are asked \
-below to rewrite it."""
+below to rewrite it. Leave systems empty."""
 
 REWRITE_FINDING_ADDENDUM = """\
 
@@ -214,7 +233,8 @@ For each step, look for support in the visitor's material for:
 - the quote: it is the visitor's own words and it really describes this step;
 - the judgement: input, criteria, error_cost, authority and ready_made fit what the visitor said (for \
 example a step judged "structured" while the visitor speaks of free emails is not supported; \
-authority false while the visitor mentions an approval is not supported);
+authority false while the visitor mentions an approval is not supported). A step that only reads, \
+copies, looks up or enters information is fairly judged "rules" even when the visitor states no rule;
 - applies_to_share below 1: the visitor stated that share;
 - the reason: it claims nothing the visitor did not say.
 

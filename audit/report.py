@@ -38,6 +38,15 @@ def _shape(step: Step, cx: int, cy: int) -> str:
     return f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="{c}" fill-opacity="0.18" stroke="{c}" stroke-width="3"/>'
 
 
+def _ai_mark(step: Step, cx: int, cy: int) -> str:
+    """A small AI-coloured diamond at the top right of a step where AI helps without leading it."""
+    if step.role is None or step.role.main == "ai" or not step.role.also.startswith("ai_"):
+        return ""
+    x, y, d = cx + R + 4, cy - R - 4, 9
+    return (f'<polygon data-ai-help="1" points="{x},{y - d} {x + d},{y} {x},{y + d} {x - d},{y}" '
+            f'fill="{COLOURS["ai"]}"/>')
+
+
 def map_svg(m: ProcessMap) -> str:
     """Steps left to right, wrapping at 4 per row. All visitor text is XML-escaped."""
     n = len(m.steps)
@@ -55,7 +64,7 @@ def map_svg(m: ProcessMap) -> str:
         if col < PER_ROW - 1 and i < n - 1:
             out.append(f'<line x1="{cx + R + 8}" y1="{cy}" x2="{cx + CELL_W - R - 8}" y2="{cy}" '
                        f'stroke="#3A4B63" stroke-width="2"/>')
-        out.append(f'<g data-row="{row}" data-step={quoteattr(s.id)}>{_shape(s, cx, cy)}')
+        out.append(f'<g data-row="{row}" data-step={quoteattr(s.id)}>{_shape(s, cx, cy)}{_ai_mark(s, cx, cy)}')
         out.append(f'<text x="{cx}" y="{cy + 8}" text-anchor="middle" font-size="{NUM_FONT}" fill="#FFFFFF"'
                    f' font-family="Helvetica, Arial, sans-serif">{i + 1}</text>')
         lines = textwrap.wrap(s.title, LABEL_WRAP, break_long_words=True, max_lines=3, placeholder="…") or [""]
@@ -98,9 +107,16 @@ def _num(v) -> int:
     return round(v)
 
 
-def hour_lines(lang, n) -> list[str]:
+def uses_ai(m: ProcessMap) -> bool:
+    """True when AI leads or helps at least one step (same rule as render.js usesAI)."""
+    return any(s.role is not None and (s.role.main == "ai" or s.role.also.startswith("ai_")) for s in m.steps)
+
+
+def hour_lines(lang, n, ai: bool = True) -> list[str]:
     """Hours today and after, never "0 hours": below 1 hour says "less than 1 hour"; a displayed 1 is
-    singular; low and high that round alike show one value (same rule as render.js hourLines)."""
+    singular; low and high that round alike show one value (same rule as render.js hourLines).
+    A map with no AI step says "after the work", not "with AI"."""
+    label = t(lang, "after_with_ai" if ai else "after_no_ai")
     if n.hours_today < 1:
         today = t(lang, "n_hours_today_lt1")
     elif _num(n.hours_today) == 1:
@@ -109,15 +125,15 @@ def hour_lines(lang, n) -> list[str]:
         today = t(lang, "n_hours_today", n=_num(n.hours_today))
     low, high = n.hours_after_expected, n.hours_after_cautious
     if high < 1:
-        after = t(lang, "n_hours_after_lt1")
+        after = t(lang, "n_hours_after_lt1", after=label)
     elif low < 1:
         after = t(lang, "n_hours_after_upto_one" if _num(high) == 1 else "n_hours_after_upto",
-                  high=_num(high))
+                  high=_num(high), after=label)
     elif _num(low) == _num(high):
         after = t(lang, "n_hours_after_about_one" if _num(high) == 1 else "n_hours_after_about",
-                  n=_num(high))
+                  n=_num(high), after=label)
     else:
-        after = t(lang, "n_hours_after", high=_num(high), low=_num(low))
+        after = t(lang, "n_hours_after", high=_num(high), low=_num(low), after=label)
     return [today, after]
 
 
@@ -150,6 +166,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
         notice = t(lang, "estimate_notice_partner", partner=m.partner)
     else:
         notice = t(lang, "estimate_notice")
+    ai = uses_ai(m)
     figures = None
     if m.numbers is not None:
         n = m.numbers
@@ -157,7 +174,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
             t(lang, "n_cases_week", n=_num(n.volume_per_week)),
             t(lang, "n_minutes_case", n=_num(n.minutes_per_case)),
             t(lang, "n_cases_month", n=_num(n.cases_per_month)),
-            *hour_lines(lang, n),
+            *hour_lines(lang, n, ai),
             t(lang, "n_person_share", n=_num(n.person_cases_share * 100)),
         ]
     data = []
@@ -175,6 +192,8 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
         figures=figures, size=t(lang, f"size_{m.build.size}"),
         buy=[by_id[i].title for i in m.build.buy_step_ids if i in by_id],
         build=[by_id[i].title for i in m.build.build_step_ids if i in by_id],
+        uses_ai=ai,
+        systems=[t(lang, f"system_{s.connection}", name=s.name) for s in m.build.systems],
         missing=_fact_labels(lang, m.missing) if m.missing else "", data=data, risks=_risks(m),
         first=first.title if first else None, email=settings.notify_email,
     )

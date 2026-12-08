@@ -27,7 +27,8 @@ td.quote { font-style: italic; color: #4A5870; }
 <p class="for">{{ t("report_for", name=name, company=company) }}</p>
 <p class="notice">{{ notice }}</p>
 
-<section class="finding-section"><h2>{{ t("h_finding") }}</h2><p class="finding">{{ finding }}</p></section>
+<section class="finding-section"><h2>{{ t("h_finding") }}</h2><p class="finding">{{ finding }}</p>
+{% if not uses_ai %}<p class="no-ai">{{ t("no_ai_note") }}</p>{% endif %}</section>
 
 <section class="map"><h2>{{ t("h_map") }}</h2>{{ svg }}</section>
 
@@ -41,10 +42,12 @@ td.quote { font-style: italic; color: #4A5870; }
 
 <section class="numbers"><h2>{{ t("h_numbers") }}</h2>
 {% if figures %}<ul>{% for f in figures %}<li>{{ f }}</li>{% endfor %}</ul>
-<p class="small">{{ t("expected_after_monitoring") }}</p>
+{% if uses_ai %}<p class="small">{{ t("expected_after_monitoring") }}</p>{% endif %}
 {% else %}<p>{{ t("no_numbers") }}</p>{% endif %}</section>
 
 <section><h2>{{ t("h_build") }}</h2><p>{{ t("build_size_line", size=size) }}</p>
+{% if systems %}<p>{{ t("build_systems_intro") }}</p>
+<ul class="systems">{% for s in systems %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
 <h2>{{ t("h_buy_build") }}</h2>
 <p>{{ t("buy_intro") }}</p>
 <ul class="buy">{% for b in buy %}<li>{{ b }}</li>{% else %}<li>{{ t("none_listed") }}</li>{% endfor %}</ul>

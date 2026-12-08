@@ -122,3 +122,28 @@ def test_saved_minutes_per_case():
     total = sum(saved.values()) * 30 * WEEKS_PER_MONTH / 60
     assert total == pytest.approx(n.hours_today - n.hours_after_expected)
     assert set(saved_minutes_per_case(facts("unknown", "unknown"), steps).values()) == {0.0}
+
+
+# --- systems to connect ------------------------------------------------------------------------------
+
+def test_build_lists_each_system_with_unknown_connection_by_default():
+    b = compute_build(facts(30, 35, systems=["email", "Danea"], docs=()), steps_b())
+    assert [(s.name, s.connection) for s in b.systems] == [("email", "unknown"), ("Danea", "unknown")]
+
+
+def test_build_takes_the_connection_by_name_ignoring_case_and_unlisted_names():
+    b = compute_build(facts(30, 35, systems=["email", "Danea"], docs=()), steps_b(),
+                      connections={"danea ": "documented", "SAP": "files"})
+    assert [(s.name, s.connection) for s in b.systems] == [("email", "unknown"), ("Danea", "documented")]
+
+
+def test_connections_do_not_change_points_or_size():
+    f = facts(30, 35, systems=["email", "Danea"], docs=())
+    a, b = compute_build(f, steps_b()), compute_build(f, steps_b(), connections={"Danea": "documented"})
+    assert (a.points, a.size) == (b.points, b.size)
+
+
+def test_build_without_systems_has_an_empty_list_and_old_maps_still_load():
+    from audit.schemas import Build
+    assert compute_build(Facts(), steps_b()).systems == []
+    assert Build.model_validate({"points": 3, "size": "small", "buy_step_ids": [], "build_step_ids": []}).systems == []

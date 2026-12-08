@@ -45,3 +45,37 @@ test('hours: singular for 1, single value when low and high round the same', () 
   assert.equal([...en.R.hourLines(N(10.2, 0.4, 1.2), en.S)][1], 'With AI: up to 1 hour per month');
   assert.equal([...en.R.hourLines(N(10.2, 1.1, 1.3), en.S)][1], 'With AI: about 1 hour per month');
 });
+
+const role = (main, also = 'none', check = 'none') => ({ rule: 3, main, also, check, remaining_share: 0 });
+const st = (r, to_verify = false) => ({ id: 's', title: 't', role: r, to_verify });
+
+test('usesAI: AI leading or helping counts; rules, people alone and steps to verify do not', () => {
+  const { R } = load('it');
+  assert.equal(R.usesAI({ steps: [st(role('rules')), st(role('person'))] }), false);
+  assert.equal(R.usesAI({ steps: [st(role('rules')), st(null, true)] }), false);
+  assert.equal(R.usesAI({ steps: [st(role('ai', 'rules_check'))] }), true);
+  assert.equal(R.usesAI({ steps: [st(role('rules', 'ai_exceptions'))] }), true);
+  assert.equal(R.usesAI({ steps: [st(role('person', 'ai_prepares'))] }), true);
+  assert.equal(R.usesAI({}), false);
+});
+
+test('hasAiHelp: only where AI helps without leading', () => {
+  const { R } = load('it');
+  assert.equal(R.hasAiHelp(st(role('rules', 'ai_exceptions'))), true);
+  assert.equal(R.hasAiHelp(st(role('person', 'ai_draft'))), true);
+  assert.equal(R.hasAiHelp(st(role('ai', 'rules_check'))), false);
+  assert.equal(R.hasAiHelp(st(role('rules'))), false);
+  assert.equal(R.hasAiHelp(st(null, true)), false);
+});
+
+test('hours after: "with AI" by default, "after the work" for a map with no AI', () => {
+  for (const [lang, withAi, noAi] of [['it', "Con l'AI: ", "Dopo l'intervento: "], ['en', 'With AI: ', 'After the work: ']]) {
+    const { R, S } = load(lang);
+    for (const n of [N(40, 12, 20), N(40, 0.2, 0.6), N(40, 0.4, 3), N(40, 5.1, 5.3), N(40, 0.6, 1.2), N(40, 1.1, 1.3)]) {
+      assert.ok(R.hourLines(n, S)[1].startsWith(withAi), R.hourLines(n, S)[1]);
+      assert.ok(R.hourLines(n, S, true)[1].startsWith(withAi));
+      assert.ok(R.hourLines(n, S, false)[1].startsWith(noAi), R.hourLines(n, S, false)[1]);
+      assert.equal(R.hourLines(n, S, false)[1].includes('{'), false);
+    }
+  }
+});

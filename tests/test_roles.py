@@ -32,9 +32,23 @@ def test_rule4_unstructured_rules_is_ai_with_rules_check(inp):
     assert (r.rule, r.main, r.also, r.check, r.remaining_share) == (4, "ai", "rules_check", "person_uncertain", 0.25)
 
 
-def test_rule5_exceptions_is_rules_plus_ai():
+def test_rule5_structured_exceptions_is_rules_plus_ai():
     r = assign_role(J(criteria="rules_with_exceptions", error_cost="medium"))
     assert (r.rule, r.main, r.also, r.check, r.remaining_share) == (5, "rules", "ai_exceptions", "person_uncertain", 0.25)
+
+
+@pytest.mark.parametrize("inp", ["known_layout", "free"])
+def test_rule4_unstructured_exceptions_is_ai_with_rules_check(inp):
+    # A hand-written email cannot be read by fixed rules, whatever the criteria.
+    r = assign_role(J(input=inp, criteria="rules_with_exceptions", error_cost="medium"))
+    assert (r.rule, r.main, r.also, r.check, r.remaining_share) == (4, "ai", "rules_check", "person_uncertain", 0.25)
+
+
+def test_rules_never_lead_on_unstructured_input():
+    for inp, criteria, cost in itertools.product(["known_layout", "free"],
+                                                 ["rules", "rules_with_exceptions", "judgement"],
+                                                 ["low", "medium", "high"]):
+        assert assign_role(J(input=inp, criteria=criteria, error_cost=cost)).main != "rules"
 
 
 @pytest.mark.parametrize("cost,check,share", [("low", "person_sample", 0.05), ("medium", "person_uncertain", 0.25)])
