@@ -43,6 +43,8 @@ window.AUDIT_STRINGS = {
   col_check: "Controllo",
   col_ai_help: "Aiuto dell'AI",
   col_reason: "Perché",
+  col_cases: "Casi",
+  some_cases: "Solo in alcuni casi",
   buy_intro: "Esistono già soluzioni pronte per questi passaggi.",
   build_intro: "Questi passaggi vanno costruiti su misura.",
   none_listed: "Nessuno.",

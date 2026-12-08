@@ -79,3 +79,9 @@ test('hours after: "with AI" by default, "after the work" for a map with no AI',
     }
   }
 });
+
+test('strings: "only in some cases" exists in both languages', () => {
+  assert.equal(load('it').S.some_cases, 'Solo in alcuni casi');
+  assert.equal(load('en').S.some_cases, 'Only in some cases');
+  assert.equal(load('it').S.col_cases, 'Casi');
+});

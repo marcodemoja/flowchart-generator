@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Lang = Literal["it", "en"]
 FactKey = Literal["trigger", "people", "inputs", "decisions", "volume_per_week",
@@ -49,12 +49,21 @@ class Judgement(BaseModel):
     ready_made: bool
 
 
+def all_required(schema: dict) -> None:
+    """In the schema sent to the model every field is required: a field with a default here would be
+    optional there, and the model may then leave it out instead of answering."""
+    schema["required"] = list(schema.get("properties", {}))
+
+
 class StepDraft(BaseModel):
+    model_config = ConfigDict(json_schema_extra=all_required)
+
     id: str
     title: str
     quote: str
     weight: int
     applies_to_share: float = Field(default=1.0, ge=0.0, le=1.0)
+    some_cases: bool = False  # the visitor says the step happens only in some cases (share stated or not)
 
 
 Role = Literal["rules", "ai", "person"]
@@ -79,6 +88,7 @@ class Step(BaseModel):
     role: RoleAssignment | None
     reason: str
     to_verify: bool = False
+    some_cases: bool = False  # happens only in some cases; applies_to_share is 1 when no share was stated
 
 
 class Numbers(BaseModel):

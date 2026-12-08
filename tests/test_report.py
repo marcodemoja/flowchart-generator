@@ -336,3 +336,12 @@ def test_report_for_a_map_without_ai_says_so_and_never_says_with_ai(settings, la
 def test_report_for_a_map_with_ai_has_no_such_note(settings):
     m, f = make()
     assert str(escape(t("it", "no_ai_note"))) not in html_for(m, f, settings)
+
+
+def test_report_marks_a_step_that_happens_only_in_some_cases(settings):
+    m, f = make()
+    m.steps[1].some_cases = True
+    html = html_for(m, f, settings)
+    rows = re.findall(r'<tr data-step="(s\d)">(.*?)</tr>', html, re.S)
+    marked = [i for i, row in rows if t("it", "some_cases") in row]
+    assert marked == ["s2"]

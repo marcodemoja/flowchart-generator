@@ -870,7 +870,7 @@ function noAiMap() {
   const m = makeMap();
   m.steps = [
     { ...m.steps[1], id: 's1', title: 'Cercare il cliente' },
-    { ...m.steps[1], id: 's2', title: 'Calcolare il prezzo' },
+    { ...m.steps[1], id: 's2', title: 'Calcolare il prezzo', some_cases: true },
     { ...m.steps[3], id: 's3' },
   ];
   m.build = { points: 6, size: 'small', buy_step_ids: [], build_step_ids: ['s1', 's2'],
@@ -909,6 +909,8 @@ test('a map with no AI step says "after the work", explains it, and lists the sy
   const text = await screen.textContent();
   assert.equal(text.includes("Con l'AI"), false, 'nothing on the result says "Con l\'AI"');
   assert.ok(text.includes("Dopo l'intervento se ne occupa"));
+  assert.equal(await screen.locator('li[data-step="s2"]').getByText('Solo in alcuni casi').count(), 1);
+  assert.equal(await screen.locator('li[data-step="s1"]').getByText('Solo in alcuni casi').count(), 0);
   assert.ok(text.includes("Dopo l'intervento: "));
   assert.equal(text.includes('{after}'), false);
   assert.deepEqual(await screen.locator('.audit-systems li').allTextContents(), [
