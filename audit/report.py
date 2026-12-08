@@ -184,6 +184,7 @@ def report_html(m: ProcessMap, *, name: str, company: str, settings: Settings, f
         data.append(t(lang, "data_documents", items=", ".join(facts.document_types)))
     rows = [{"id": s.id, "n": i + 1, "title": s.title, "role": _role_label(lang, s),
              "check": _check_label(lang, s), "ai_help": _ai_help_label(lang, s), "reason": s.reason,
+             "some": s.some_cases,
              "quote": s.quote} for i, s in enumerate(m.steps)]
     first = _first_step(m, facts)
     ctx = dict(

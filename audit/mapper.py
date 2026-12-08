@@ -16,7 +16,8 @@ from audit.numbers import compute_build, compute_numbers
 from audit.prompts import (JUDGE_STEPS_SYSTEM, QUOTE_RETRY_ADDENDUM, REJUDGE_ADDENDUM,
                            REWRITE_FINDING_ADDENDUM, STEPS_SYSTEM, VERIFY_SYSTEM, render)
 from audit.roles import assign_role
-from audit.schemas import UNKNOWN, Connection, FactKey, Judgement, ProcessMap, Step, StepDraft
+from audit.schemas import (UNKNOWN, Connection, FactKey, Judgement, ProcessMap, Step, StepDraft,
+                           all_required)
 
 log = logging.getLogger("audit.map")
 
@@ -45,14 +46,8 @@ class SystemNote(BaseModel):
     connection: Connection
 
 
-def _all_required(schema: dict) -> None:
-    """In the schema sent to the model every field is required: a field with a default here would be
-    optional there, and the model may then leave it out instead of answering."""
-    schema["required"] = list(schema.get("properties", {}))
-
-
 class StepJudgements(BaseModel):
-    model_config = ConfigDict(json_schema_extra=_all_required)
+    model_config = ConfigDict(json_schema_extra=all_required)
 
     items: list[JudgedStep]
     main_finding: str = ""  # filled only when a rewrite of the finding is asked
@@ -63,13 +58,19 @@ Claim = Literal["quote", "input", "criteria", "error_cost", "authority", "ready_
 FindingProblem = Literal["none", "not_in_material", "number", "money"]
 
 
+# What each rejected claim can cost a step. The role comes from the five answers and stands on the
+# quote, so only those (or a flag with no claim) can take the role away. The share and the reason
+# sentence do not decide the role: code corrects them and the step keeps its role.
+NOT_ROLE_CLAIMS = {"share", "reason"}
+
+
 class StepFlag(BaseModel):
     id: str
     claim: Claim  # the claim of the step the material supports least
 
 
 class Verdict(BaseModel):
-    model_config = ConfigDict(json_schema_extra=_all_required)
+    model_config = ConfigDict(json_schema_extra=all_required)
 
     unsupported_step_ids: list[str]
     finding_supported: bool
@@ -188,7 +189,7 @@ def _rejudge(state: AuditState, drafts: list[StepDraft], judged: dict[str, Judge
 
 def _verify(state: AuditState, drafts: list[StepDraft], judged: dict[str, JudgedStep],
             finding: str, llm: LLM, key: str) -> Verdict:
-    steps = [{**_draft_json(d), "applies_to_share": d.applies_to_share,
+    steps = [{**_draft_json(d), "applies_to_share": d.applies_to_share, "some_cases": d.some_cases,
               "judgement": judged[d.id].judgement.model_dump(mode="json"),
               "reason": judged[d.id].reason}
              for d in drafts if d.id in judged]
@@ -199,14 +200,24 @@ def _verify(state: AuditState, drafts: list[StepDraft], judged: dict[str, Judged
 
 # --- assembly ----------------------------------------------------------------------------------
 
+def _share_rejected(drafts: list[StepDraft], ids: set[str]) -> list[StepDraft]:
+    """The check did not accept the share of these steps. A second judgement cannot change a share,
+    so code settles it: the step is marked as happening only in some cases and a share the visitor
+    did not state goes back to 1 (never a guessed number). The step keeps its role."""
+    if not ids:
+        return drafts
+    return [d.model_copy(update={"some_cases": True, "applies_to_share": 1.0}) if d.id in ids else d
+            for d in drafts]
+
+
 def _step(d: StepDraft, j: JudgedStep | None) -> Step:
     if j is None:
         return Step(id=d.id, title=d.title, quote=d.quote, weight=d.weight,
                     applies_to_share=d.applies_to_share, judgement=None, role=None,
-                    reason="", to_verify=True)
+                    reason="", to_verify=True, some_cases=d.some_cases)
     return Step(id=d.id, title=d.title, quote=d.quote, weight=d.weight,
                 applies_to_share=d.applies_to_share, judgement=j.judgement,
-                role=assign_role(j.judgement), reason=j.reason)
+                role=assign_role(j.judgement), reason=j.reason, some_cases=d.some_cases)
 
 
 # --- diagnostics -------------------------------------------------------------------------------
@@ -231,7 +242,8 @@ def _log_step(audit_id: str, step: Step, outcome: str, j: Judgement | None) -> N
     r = step.role
     role = (r.rule, r.main, r.also, r.check) if r else ("-",) * 4
     log.info("map_step audit=%s step=%s outcome=%s input=%s criteria=%s error_cost=%s authority=%s "
-             "ready_made=%s rule=%s main=%s also=%s check=%s", audit_id, step.id, outcome, *answers, *role)
+             "ready_made=%s rule=%s main=%s also=%s check=%s some_cases=%s", audit_id, step.id, outcome,
+             *answers, *role, step.some_cases)
 
 
 def _missing(state: AuditState) -> list[FactKey]:
@@ -267,12 +279,15 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
 
     first = _verify(state, drafts, judged, finding, llm, key)
     _log_check(state.audit_id, 1, first, known)
-    flagged = [d for d in drafts if d.id in known and d.id in first.flagged_ids()]
+    c1 = first.claims()
+    drafts = _share_rejected(drafts, {i for i in first.flagged_ids() if c1.get(i) == "share"})
+    # A rejected share is corrected above; every other flagged step is judged once more.
+    flagged = [d for d in drafts if d.id in known and d.id in first.flagged_ids() and c1.get(d.id) != "share"]
     finding_ok = first.finding_supported and bool(finding)
 
     if flagged or not finding_ok:
         first_ok = finding_ok
-        redo = _rejudge(state, flagged, judged, finding, not finding_ok, llm, key, first.claims())
+        redo = _rejudge(state, flagged, judged, finding, not finding_ok, llm, key, c1)
         flagged_ids = {d.id for d in flagged}
         for j in redo.items:
             if j.id in flagged_ids:
@@ -288,9 +303,17 @@ def build_map(state: AuditState, llm: LLM, partner_name: str | None, *,
             finding = redo.main_finding.strip()
         second = _verify(state, drafts, judged, finding, llm, key)
         _log_check(state.audit_id, 2, second, known)
-        twice = flagged_ids & second.flagged_ids()
-        for step_id in twice:
-            if judged.pop(step_id, None) is not None:
+        c2 = second.claims()
+        drafts = _share_rejected(drafts, {i for i in second.flagged_ids() if c2.get(i) == "share"})
+        for step_id in flagged_ids & second.flagged_ids():
+            claim = c2.get(step_id)
+            if claim == "share" or step_id not in judged:
+                continue
+            if claim == "reason":  # the answers stand; the sentence that claimed too much goes
+                judged[step_id] = judged[step_id].model_copy(update={"reason": ""})
+                outcome[step_id] = "reason_removed"
+            else:  # one of the five answers or the quote, rejected twice (or no claim given)
+                judged.pop(step_id)
                 outcome[step_id] = "dropped_flagged_twice"
         # Fall back only when unsupported on both checks: a finding the first check supported
         # stays unless the second pass rewrote it and the rewrite is unsupported.

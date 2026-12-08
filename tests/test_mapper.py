@@ -388,7 +388,8 @@ def test_each_step_logs_its_judgement_and_rule(map_log):
     build_map(state(), fake(), None)
     lines = [r.getMessage() for r in map_log.records]
     assert ("map_step audit=a1 step=s1 outcome=ok input=free criteria=rules error_cost=medium "
-            "authority=False ready_made=False rule=4 main=ai also=rules_check check=person_uncertain") in lines
+            "authority=False ready_made=False rule=4 main=ai also=rules_check check=person_uncertain "
+            "some_cases=False") in lines
     assert sum(line.startswith("map_step ") for line in lines) == 6
     assert "map_check audit=a1 pass=1 flagged=- claims=- finding_ok=True finding_problem=none" in lines
     assert "map_quotes audit=a1 proposed=6 kept=6 rejected=0 retry=False" in lines
@@ -400,7 +401,7 @@ def test_dropped_step_logs_the_judgement_it_lost(map_log):
     build_map(state(), llm, None)
     lines = [r.getMessage() for r in map_log.records]
     assert ("map_step audit=a1 step=s2 outcome=dropped_flagged_twice input=free criteria=rules "
-            "error_cost=low authority=False ready_made=False rule=- main=- also=- check=-") in lines
+            "error_cost=low authority=False ready_made=False rule=- main=- also=- check=- some_cases=False") in lines
     assert "map_check audit=a1 pass=1 flagged=s2 claims=s2:unknown finding_ok=True finding_problem=none" in lines
     assert "map_check audit=a1 pass=2 flagged=s2 claims=s2:unknown finding_ok=True finding_problem=none" in lines
     assert any("step=s1 outcome=ok" in line for line in lines)
@@ -451,7 +452,7 @@ def test_check_reasons_are_logged_and_passed_to_the_second_judgement(map_log):
     first = Verdict(unsupported_step_ids=["s2"], finding_supported=False,
                     flags=[StepFlag(id="s2", claim="input"), StepFlag(id="s3", claim="share")],
                     finding_problem="number")
-    redo = judged(["s2", "s3"])
+    redo = judged(["s2"])
     redo.main_finding = "Il tempo va nel calcolo del totale."
     llm = fake(judgements=[judged(), redo], verdicts=[first, OK])
     m = build_map(state(), llm, None)
@@ -460,9 +461,10 @@ def test_check_reasons_are_logged_and_passed_to_the_second_judgement(map_log):
             "finding_ok=False finding_problem=number") in lines
     assert "map_check audit=a1 pass=2 flagged=- claims=- finding_ok=True finding_problem=none" in lines
     sent = json.loads(llm.calls[3][2])
-    assert sent["unsupported_claims"] == [{"id": "s2", "claim": "input"}, {"id": "s3", "claim": "share"}]
-    assert [s["id"] for s in sent["steps"]] == ["s2", "s3"]  # a reason without its id still flags the step
+    assert sent["unsupported_claims"] == [{"id": "s2", "claim": "input"}]
+    assert [s["id"] for s in sent["steps"]] == ["s2"]  # a rejected share is settled by code, not judged again
     assert not any(s.to_verify for s in m.steps)
+    assert [s.some_cases for s in m.steps] == [False, False, True, False, False, False]
 
 
 def test_unsupported_finding_without_a_stated_problem_logs_unknown(map_log):
@@ -487,3 +489,74 @@ def test_the_model_must_answer_every_field_of_the_judgement_and_the_check():
                            (Verdict, {"unsupported_step_ids", "finding_supported", "flags", "finding_problem"})):
         assert set(anthropic.transform_schema(schema)["required"]) == fields
     assert Verdict(unsupported_step_ids=[], finding_supported=True).flags == []  # still optional in code
+
+
+# --- what a rejected claim costs a step -------------------------------------------------------------
+
+def flag(step_id, claim):
+    from audit.mapper import StepFlag
+    return Verdict(unsupported_step_ids=[step_id], finding_supported=True, flags=[StepFlag(id=step_id, claim=claim)])
+
+
+def test_rejected_share_keeps_the_role_marks_some_cases_and_needs_no_second_judgement(map_log):
+    llm = fake(verdicts=[flag("s2", "share")])
+    m = build_map(state(), llm, None)
+    s2 = m.steps[1]
+    assert not s2.to_verify and s2.role.rule == 3 and s2.some_cases and s2.applies_to_share == 1.0
+    assert schemas(llm) == [StepsProposal, StepJudgements, Verdict]  # no rejudge, no second check
+    assert any("step=s2 outcome=ok" in r.getMessage() and r.getMessage().endswith("some_cases=True")
+               for r in map_log.records)
+
+
+def test_rejected_share_below_one_goes_back_to_one_never_a_guess():
+    drafts = [d.model_copy(update={"applies_to_share": 0.4}) if d.id == "s2" else d for d in DRAFTS]
+    m = build_map(state(), fake(drafts=drafts, verdicts=[flag("s2", "share")]), None)
+    assert m.steps[1].applies_to_share == 1.0 and m.steps[1].some_cases and m.steps[1].role is not None
+
+
+def test_share_rejected_on_both_checks_never_drops_the_step():
+    both = Verdict(unsupported_step_ids=["s2", "s3"], finding_supported=True,
+                   flags=[flag("s2", "share").flags[0], flag("s3", "input").flags[0]])
+    second = flag("s3", "share")
+    m = build_map(state(), fake(judgements=[judged(), judged(["s3"])], verdicts=[both, second]), None)
+    assert [s.to_verify for s in m.steps] == [False] * 6
+    assert [s.some_cases for s in m.steps] == [False, True, True, False, False, False]
+
+
+def test_reason_rejected_twice_keeps_the_role_and_drops_the_sentence(map_log):
+    llm = fake(judgements=[judged(), judged(["s2"])], verdicts=[flag("s2", "reason"), flag("s2", "reason")])
+    m = build_map(state(), llm, None)
+    s2 = m.steps[1]
+    assert not s2.to_verify and s2.role.rule == 3 and s2.reason == ""
+    assert any("step=s2 outcome=reason_removed" in r.getMessage() for r in map_log.records)
+
+
+@pytest.mark.parametrize("claim", ["input", "criteria", "error_cost", "authority", "ready_made", "quote"])
+def test_an_answer_or_the_quote_rejected_twice_still_loses_the_role(claim):
+    llm = fake(judgements=[judged(), judged(["s2"])], verdicts=[flag("s2", "reason"), flag("s2", claim)])
+    m = build_map(state(), llm, None)
+    assert m.steps[1].to_verify and m.steps[1].role is None
+
+
+def test_some_cases_from_the_steps_proposal_reaches_the_map_and_the_check():
+    drafts = [d.model_copy(update={"some_cases": True}) if d.id == "s4" else d for d in DRAFTS]
+    llm = fake(drafts=drafts)
+    m = build_map(state(), llm, None)
+    assert [s.some_cases for s in m.steps] == [False, False, False, True, False, False]
+    sent = json.loads(llm.calls[2][2])
+    assert [s["some_cases"] for s in sent["steps"]] == [False, False, False, True, False, False]
+
+
+def test_the_model_must_answer_every_field_of_a_step_draft():
+    import anthropic
+    schema = anthropic.transform_schema(StepsProposal)
+    draft = next(iter(schema["$defs"].values()))
+    assert set(draft["required"]) == {"id", "title", "quote", "weight", "applies_to_share", "some_cases"}
+
+
+def test_prompts_cover_some_cases_branches_and_lookups():
+    from audit.prompts import JUDGE_STEPS_SYSTEM, STEPS_SYSTEM, VERIFY_SYSTEM, render
+    steps, judge, verify = (render(t, "it") for t in (STEPS_SYSTEM, JUDGE_STEPS_SYSTEM, VERIFY_SYSTEM))
+    assert "some_cases" in steps and "one step for each branch" in steps
+    assert "looks something up" in judge and "looks something up" in verify
+    assert "some_cases true" in verify

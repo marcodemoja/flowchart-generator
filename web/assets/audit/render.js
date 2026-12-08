@@ -82,6 +82,7 @@
       add(ai ? S.col_role : S.col_role_no_ai, roleLabel(step, S), 'audit-role');
       add(S.col_check, checkLabel(step, S));
       add(S.col_ai_help, aiHelpLabel(step, S));
+      add(S.col_cases, step.some_cases ? S.some_cases : '');
       add(S.col_reason, step.reason);
       li.appendChild(dl);
 

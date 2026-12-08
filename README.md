@@ -142,7 +142,7 @@ The answer holds the stored map (`before`) and the new one (`after`). The audit 
 or in the `audits` table. Each build also writes log lines with no visitor text: `map_quotes` (quotes kept
 and rejected), `map_check` (steps flagged by each check, the claim rejected for each, and what was wrong
 with the main finding), `map_step` (the five answers, the rule that fired
-and how the step ended: `ok`, `rejudged`, `not_judged`, `dropped_flagged_twice`, `dropped_not_rejudged`) and
+and how the step ended: `ok`, `rejudged`, `reason_removed`, `not_judged`, `dropped_flagged_twice`, `dropped_not_rejudged`) and
 `map_systems`.
 
 ## Site hand-off

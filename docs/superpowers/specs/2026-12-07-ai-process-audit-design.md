@@ -115,6 +115,11 @@ A second AI pass (judge) compares each step and the main finding with the visito
 ids of steps whose claims the answers do not support. Flagged steps are regenerated once. A step flagged twice
 is shown as **"to verify"** with no role.
 
+Changed 2026-12-08, after replays of a real audit: the check also names the claim it rejects. Only one of the
+five answers or the quote, rejected on both checks, takes the role away. A rejected share is settled by code
+(the step is marked "only in some cases" and an unstated share goes back to 1; a second judgement cannot change
+a share). A reason sentence rejected twice is removed and the step keeps its role.
+
 Every map stores: the answers, the facts, the judgement per step, and the rule number that fired.
 
 ## 8. What the visitor sees

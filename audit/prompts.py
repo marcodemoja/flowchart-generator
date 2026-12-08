@@ -123,8 +123,16 @@ cannot support with such a quote must not be in the list.
 - weight: an integer share of the time one case takes. The weights of all steps add up to 100. The step \
 that matches the heaviest part (facts.heaviest_part) has the largest weight. Spread the rest by what \
 the visitor said; when they said nothing, keep weights similar.
-- applies_to_share: 1 unless the visitor said that the step happens only in some cases; then the share \
-they stated as a number between 0 and 1 (for example "4 cases in 10" is 0.4). Never guess a share.
+- applies_to_share: 1 unless the visitor stated in how many cases the step happens; then that share as a \
+number between 0 and 1 (for example "4 cases in 10" is 0.4). Never guess a share.
+- some_cases: true when the visitor describes the step as happening only in some cases (for example only \
+for customers already known, only for orders above an amount), whether or not they stated the share. \
+Otherwise false.
+
+The title of a step says what its quote says, nothing more. When the visitor describes alternative \
+branches of the same activity (for example: for a new customer the address is in the email; for a known \
+customer it is taken from the management software), write one step for each branch, each with its own \
+quote, a title that names the branch, and some_cases true.
 
 main_finding: one sentence in {language}, at most 25 words, saying where the time really goes or what \
 a slow answer costs, based only on what the visitor wrote. No numbers in it unless the visitor wrote them.
@@ -155,7 +163,9 @@ input: the form of what the step receives and works on, not of what it produces.
 hand-written email to find the customer, the product and the quantity works on "free" input, even though \
 the result is a set of fixed fields.
 - "structured": fixed fields already in a system or form. Example: a row in a spreadsheet, the fields \
-of a web order form.
+of a web order form. A step that looks something up, checks or enters data in a system (a management \
+software, a spreadsheet, a price list, the stock) works on "structured" input, even when the value it \
+uses was read from a free text in an earlier step.
 - "known_layout": documents whose layout is always the same or nearly. Example: supplier invoices in \
 PDF, a printed order form.
 - "free": text or images written freely by people. Example: a customer's email asking for a quote in \
@@ -230,7 +240,7 @@ VERIFY_SYSTEM = """\
 You check a process map against what the visitor actually wrote. You are strict and literal.
 
 The user message is JSON with the visitor's material (process_text, transcript answers, example_text, \
-facts) and the map: main_finding and steps (id, title, quote, weight, applies_to_share, judgement, \
+facts) and the map: main_finding and steps (id, title, quote, weight, applies_to_share, some_cases, judgement, \
 reason).
 
 For each step, look for support in the visitor's material for:
@@ -238,8 +248,13 @@ For each step, look for support in the visitor's material for:
 - the judgement: input, criteria, error_cost, authority and ready_made fit what the visitor said (for \
 example a step judged "structured" while the visitor speaks of free emails is not supported; \
 authority false while the visitor mentions an approval is not supported). A step that only reads, \
-copies, looks up or enters information is fairly judged "rules" even when the visitor states no rule;
-- applies_to_share below 1: the visitor stated that share;
+copies, looks up or enters information is fairly judged "rules" even when the visitor states no rule, \
+and a step that looks something up, checks or enters data in a system is fairly judged "structured" \
+even when the value it uses came from a free text read in an earlier step;
+- the share: applies_to_share below 1 needs a share the visitor stated. A step with some_cases true is \
+shown as happening only in some cases, with no number: that is supported whenever the visitor describes \
+it so. A step with some_cases false that the visitor describes as happening only in some cases has an \
+unsupported share;
 - the reason: it claims nothing the visitor did not say.
 
 Return in unsupported_step_ids the ids of the steps with at least one claim the material does not \

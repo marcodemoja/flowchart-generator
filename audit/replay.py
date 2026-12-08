@@ -75,12 +75,13 @@ def summary(m: ProcessMap) -> str:
     """One line per step: role and the five answers, or "to verify"."""
     lines = [f"finding: {m.main_finding}"]
     for i, s in enumerate(m.steps, 1):
+        some = "  (only in some cases)" if s.some_cases else ""
         if s.role is None or s.judgement is None:
-            lines.append(f"{i:>2}. {s.title}  ->  TO VERIFY")
+            lines.append(f"{i:>2}. {s.title}  ->  TO VERIFY{some}")
             continue
         j, r = s.judgement, s.role
         lines.append(f"{i:>2}. {s.title}  ->  {r.main} (rule {r.rule}, also {r.also}, check {r.check})"
-                     f"  [{j.input}, {j.criteria}, {j.error_cost}, authority={j.authority}]")
+                     f"  [{j.input}, {j.criteria}, {j.error_cost}, authority={j.authority}]{some}")
     systems = ", ".join(f"{s.name}: {s.connection}" for s in m.build.systems) or "-"
     lines.append(f"systems: {systems}")
     return "\n".join(lines)
