@@ -147,11 +147,14 @@ and how the step ended: `ok`, `rejudged`, `reason_removed`, `not_judged`, `dropp
 
 ## Site hand-off
 
-The visitor pages live in this repo under `web/` and are copied into the site repository. This is a separate
-branch in the site repository and is done only when Marco asks.
+`web/assets/audit/` is the service's widget: the visitor flow, the map (3D and list), the strings and a
+base style. It knows nothing of the site that hosts it. `web/it/` and `web/en/` are reference pages that show
+the widget plainly and that the browser tests run against. A host site owns its own pages and look: on
+marcodemoja.github.io those are `it/dove-serve-ai/`, `en/where-ai-helps/`, `assets/css/audit-site.css` and
+`assets/js/audit-sky.js`, edited there, never here.
 
-1. Copy `web/it/dove-serve-ai`, `web/en/where-ai-helps` and `web/assets/audit` into the site's source.
-2. Set `apiBase` in `web/assets/audit/config.js` to the Render service URL (one file for both pages).
+1. Copy `web/assets/audit` into the site (all but `config.js`, which holds the site's `apiBase`).
+2. If a screen's markup changed in the reference pages, bring the same change into the site's two pages.
 3. Add the site origin to `ALLOWED_ORIGINS` on the service.
 4. Add the menu link and the Portfolio plate.
 
