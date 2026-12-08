@@ -6,6 +6,7 @@ that created them; anything else answers 404.
 import hmac
 import logging
 import secrets
+import sys
 import unicodedata
 import uuid
 from contextlib import asynccontextmanager
@@ -23,7 +24,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from audit import access
 from audit.access import AccessError, Session
-from audit.config import Settings, get_settings
+from audit.config import ConfigError, Settings, load_settings, service_problems
 from audit.i18n import t
 from audit.interview import AuditState, absorb_answer, absorb_example, start
 from audit.llm import LLM, MAP_SUFFIX, AnthropicLLM, BudgetExceeded, BudgetMeter, LLMOutputError
@@ -50,6 +51,8 @@ ACCESS_STATUS = {
     "expired": 400, "too_many_attempts": 429, "quota": 403, "session": 401,
 }
 AI_ERRORS = (LLMOutputError, anthropic.APIError)
+MAX_BODY = 64 * 1024  # bytes: the largest valid body is about 25 kB (6000 characters, all 4-byte)
+BODY_METHODS = {"POST", "PUT", "PATCH"}
 
 
 class ApiError(Exception):
@@ -116,14 +119,53 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def client_ip(request: Request) -> str:
-    """The rightmost X-Forwarded-For entry: the one the proxy in front of us (Render) appended.
-    Entries to its left are written by the client and can be anything."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    last = forwarded.split(",")[-1].strip()
-    if last:
-        return last
+def client_ip(request: Request, hops: int = 1) -> str:
+    """The X-Forwarded-For entry written by the outermost proxy we trust: `hops` entries from the right.
+    Each proxy in front of the service appends the address it saw; entries further left are written
+    by the client and can be anything. With one proxy (Render) the rightmost entry is the client."""
+    entries = [e.strip() for e in request.headers.get("x-forwarded-for", "").split(",")]
+    if len(entries) >= hops and entries[-hops]:
+        return entries[-hops]
     return request.client.host if request.client else "unknown"
+
+
+class BodyLimit:
+    """Refuse request bodies over `limit` bytes with 413, whether or not Content-Length is sent.
+    The body (at most `limit` bytes) is buffered and then replayed to the app."""
+
+    def __init__(self, app, limit: int = MAX_BODY):
+        self.app = app
+        self.limit = limit
+
+    @staticmethod
+    async def _too_large(scope, receive, send) -> None:
+        await JSONResponse({"error": "too_large"}, status_code=413)(scope, receive, send)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] not in BODY_METHODS:
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length")
+        if length is not None and (not length.isdigit() or int(length) > self.limit):
+            return await self._too_large(scope, receive, send)
+        body, more = b"", True
+        while more:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body += message.get("body", b"")
+            more = message.get("more_body", False)
+            if len(body) > self.limit:
+                return await self._too_large(scope, receive, send)
+        replayed = False
+
+        async def replay():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
 
 
 def _token_ok(given: str | None, expected: str) -> bool:
@@ -152,17 +194,21 @@ def create_app(
     mailer: Mailer | None = None,
     clock: Clock | None = None,
 ) -> FastAPI:
-    settings = settings or get_settings()
+    need = dict(need_db=store is None, need_llm=llm is None, need_mailer=mailer is None)
+    if settings is None:
+        settings = load_settings(**need)  # raises ConfigError listing every problem
+    else:
+        problems = service_problems(settings, **need)
+        if problems:
+            raise ConfigError(problems)
     clock = clock or _utc_now
     owned_pg: PgStore | None = None
     if store is None:
         if settings.database_url:
             store = owned_pg = PgStore(settings.database_url, clock=clock)
-        else:
+        else:  # only with ALLOW_MEMORY_STORE (service_problems checked it)
             store = MemoryStore(clock=clock)
     if llm is None:
-        if not settings.anthropic_api_key:
-            raise RuntimeError("ANTHROPIC_API_KEY is not set")
         meter = BudgetMeter(store, settings)
         client = anthropic.Anthropic(
             api_key=settings.anthropic_api_key, timeout=90.0, max_retries=1,
@@ -172,22 +218,25 @@ def create_app(
             map_llm = AnthropicLLM(settings, meter, settings.map_model, client=client)
     if map_llm is None:
         map_llm = llm  # an injected llm serves both
-    if settings.smtp_host and not settings.mail_from.strip():
-        raise RuntimeError("MAIL_FROM is not set: it is required when SMTP_HOST is set")
     if mailer is None:
-        if not settings.smtp_host:
-            raise RuntimeError("SMTP_HOST is not set")
         mailer = SmtpMailer(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if owned_pg is not None:
-            owned_pg.apply_schema()
+            try:
+                owned_pg.apply_schema()
+            except Exception as exc:  # the driver's message may quote the connection string
+                log.error("DATABASE_URL: cannot reach the database or apply the schema (%s)",
+                          type(exc).__name__)
+                raise ConfigError([f"DATABASE_URL: cannot reach the database ({type(exc).__name__})"]
+                                  ) from None
         yield
         if owned_pg is not None:
             owned_pg.close()
 
     app = FastAPI(title="audit", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(BodyLimit, limit=MAX_BODY)  # inside CORS, so a 413 still carries CORS headers
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.allowed_origins, allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type"],
@@ -244,8 +293,8 @@ def create_app(
     @app.post("/access/code", status_code=204)
     def access_code(body: CodeBody, request: Request):
         try:
-            access.request_code(body.email, body.lang, client_ip(request), store=store,
-                                mailer=mailer, settings=settings, now=clock())
+            access.request_code(body.email, body.lang, client_ip(request, settings.proxy_hops),
+                                store=store, mailer=mailer, settings=settings, now=clock())
         except AccessError:
             raise
         except Exception as exc:  # the type only: SMTP errors can carry the address
@@ -270,7 +319,7 @@ def create_app(
             raise ApiError(403, "quota")
         if store.audits_started(s.email) >= _quota(s, settings) + UNBUILT_EXTRA:
             raise ApiError(403, "quota")
-        ip = client_ip(request)
+        ip = client_ip(request, settings.proxy_hops)
         if store.audits_started_today_by_ip(ip) >= AUDITS_PER_IP_PER_DAY:
             raise ApiError(429, "too_many_audits")
         state = AuditState(
@@ -453,6 +502,17 @@ def create_app(
             raise ApiError(401, "unauthorized")
         return jsonable_encoder(store.list_audits())
 
+    @app.get("/admin/client-ip")
+    def admin_client_ip(request: Request):
+        """What the service receives, to check PROXY_HOPS once on the live service: call it from a
+        known network with a made-up X-Forwarded-For and compare "chosen" with your own address."""
+        if not _token_ok(request.headers.get("x-admin-token"), settings.admin_token):
+            raise ApiError(401, "unauthorized")
+        return {"x_forwarded_for": request.headers.get("x-forwarded-for"),
+                "peer": request.client.host if request.client else None,
+                "proxy_hops": settings.proxy_hops,
+                "chosen": client_ip(request, settings.proxy_hops)}
+
     @app.post("/jobs/cleanup")
     def cleanup(request: Request):
         if not _token_ok(request.headers.get("x-jobs-token"), settings.jobs_token):
@@ -462,3 +522,25 @@ def create_app(
                                               reported_older_than=now - RETENTION_REPORTED)}
 
     return app
+
+
+def configure_logging() -> None:
+    """Send the service's own log lines (cost lines, warnings, errors) to stderr, which Render shows."""
+    logger = logging.getLogger("audit")
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+
+
+def app_from_env() -> FastAPI:
+    """The production entry point (`uvicorn --factory audit.api:app_from_env`). A wrong configuration
+    stops the process with a short list of what to fix, instead of a long traceback."""
+    configure_logging()
+    try:
+        return create_app()
+    except ConfigError as exc:
+        print(exc.report(), file=sys.stderr, flush=True)
+        raise SystemExit(1) from None

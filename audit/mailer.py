@@ -1,6 +1,7 @@
 """Outgoing email: a Mailer protocol, a fake for tests and an SMTP implementation."""
 
 import smtplib
+import ssl
 from email.message import EmailMessage
 from typing import Protocol
 
@@ -56,13 +57,16 @@ class SmtpMailer:
             sender=s.mail_from, to=to, subject=subject, text=text, html=html,
             attachments=attachments,
         )
+        # Verify the server certificate and host name: without a context smtplib encrypts but accepts
+        # any certificate, so anyone on the network could read the password, codes and reports.
+        context = ssl.create_default_context()
         if s.smtp_port == 465:
-            server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=20)
+            server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=20, context=context)
         else:
             server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=20)
         with server:
             if s.smtp_port != 465:
-                server.starttls()
+                server.starttls(context=context)
             if s.smtp_user:
                 server.login(s.smtp_user, s.smtp_password)
             server.send_message(msg)

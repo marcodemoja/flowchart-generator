@@ -6,11 +6,13 @@ Roles come from a fixed rule table and numbers from code; the AI only reads and 
 ## Run locally
 
     python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-    SESSION_SECRET=dev ADMIN_TOKEN=dev JOBS_TOKEN=dev PUBLIC_BASE_URL=http://localhost:8000 \
-      SITE_BASE_URL=http://localhost:5173 NOTIFY_EMAIL=owner@example.com ANTHROPIC_API_KEY=... \
-      .venv/bin/uvicorn audit.api:create_app --factory --reload --port 8000
+    export DEV=dev-secret-dev-secret-dev-secret-0  # 32+ characters
+    SESSION_SECRET=$DEV ADMIN_TOKEN=$DEV JOBS_TOKEN=$DEV PUBLIC_BASE_URL=http://localhost:8000 \
+      NOTIFY_EMAIL=owner@example.com ANTHROPIC_API_KEY=... SMTP_HOST=localhost MAIL_FROM=dev@example.com \
+      ALLOW_MEMORY_STORE=true .venv/bin/uvicorn audit.api:app_from_env --factory --reload --port 8000
 
-With `DATABASE_URL` empty the service uses an in-memory store (data is lost on restart).
+`ALLOW_MEMORY_STORE=true` lets the service run without `DATABASE_URL` (in-memory store, data lost on
+restart). Without it, a missing `DATABASE_URL` stops the service.
 
 ## Tests
 
@@ -24,13 +26,33 @@ The smoke test loads three.js from the site repository, which is not in this rep
 
 ## Environment variables (`audit/config.py`)
 
-Required: `SESSION_SECRET`, `PUBLIC_BASE_URL`, `SITE_BASE_URL`, `NOTIFY_EMAIL`, `ADMIN_TOKEN`, `JOBS_TOKEN`.
+With a wrong configuration the service does not start: it prints one line per variable to fix (name,
+problem, an example of the right format) and never the value. On Render a failed start keeps the previous
+version online. Optional variables that are unset or empty use their default, listed in one warning line.
+Check a configuration without starting the service: `python -m audit.config --check`.
 
-Optional: `DATABASE_URL` (empty = in-memory store, dev only), `ANTHROPIC_API_KEY`, `INTERVIEW_MODEL`
-(default `claude-haiku-5-5`), `MAP_MODEL` (default `claude-sonnet-5-5`), `ALLOWED_ORIGINS` (one origin, comma-separated, or a JSON list), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
-`SMTP_PASSWORD`, `MAIL_FROM`, `AUDITS_PER_EMAIL`, `PARTNERS` (JSON dict), `MAX_QUESTIONS`,
-`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`. Empty variables count as unset.
-`MAIL_FROM` is required as soon as `SMTP_HOST` is set (the service refuses to start without it).
+| Variable | Required | Format and example |
+|---|---|---|
+| `DATABASE_URL` | yes (unless `ALLOW_MEMORY_STORE=true`) | `postgresql://user:password@host/dbname` |
+| `ANTHROPIC_API_KEY` | yes | `sk-ant-...` |
+| `SESSION_SECRET` | yes | 32+ random characters: `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `ADMIN_TOKEN`, `JOBS_TOKEN` | yes | 32+ random characters, as above |
+| `PUBLIC_BASE_URL` | no on Render | this service's URL, used in the report links. On Render it defaults to `RENDER_EXTERNAL_URL` (the `onrender.com` address, set by Render); set it only for another domain |
+| `NOTIFY_EMAIL` | yes | `team@example.com` |
+| `SMTP_HOST`, `MAIL_FROM` | yes | `smtp.example.com`, `Dove serve l'AI <audit@example.com>` |
+| `ALLOWED_ORIGINS` | in practice (warning if unset) | `https://marcodemoja.github.io`, comma-separated or a JSON list |
+| `SMTP_PORT` | no, 587 | 587 (STARTTLS) or 465 (TLS); the certificate is always verified |
+| `SMTP_USER`, `SMTP_PASSWORD` | no | |
+| `PARTNERS` | no, none | JSON: `{"2m": {"name": "2M Edizioni", "audits": 5}}` |
+| `INTERVIEW_MODEL`, `MAP_MODEL` | no | `claude-haiku-5-5`, `claude-sonnet-5-5` |
+| `AUDITS_PER_EMAIL`, `MAX_QUESTIONS` | no, 2 and 10 | whole number, at least 1 |
+| `AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`, `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET` | no, 30 / 120000 / 16 / 80000 / 3000000 | whole number, at least 1 |
+| `PROXY_HOPS` | no, 1 | proxies in front of the service that append to `X-Forwarded-For` (see Deploy, step 6) |
+| `ALLOW_MEMORY_STORE` | no, false | `true` only for local development |
+
+`SITE_BASE_URL` is no longer read; if it is still set on Render it is ignored.
+
+Request bodies over 64 kB are refused with `413 {"error": "too_large"}`.
 
 ## Measuring cost
 
@@ -51,7 +73,7 @@ Run about 10 real audits and average. Also set a monthly spend limit in the Anth
 - Private report links carry their token in the URL path (`/reports/<token>`), so it lands in access logs.
   Run uvicorn with `--no-access-log` in production:
 
-      uvicorn --factory audit.api:create_app --no-access-log
+      uvicorn --factory audit.api:app_from_env --no-access-log
 
 ## Deploy (Marco)
 
@@ -63,12 +85,10 @@ build it once with `docker build -t audit .` before the first deploy).
 2. In Render, create a Blueprint from `render.yaml`: one Docker web service `dove-serve-ai-api`, region Frankfurt,
    health check `/health`. The plan is `starter`: the free plan sleeps after about 15 minutes without traffic,
    which would break a live interview.
-3. Set the variables (all are `sync: false`: they are typed in Render, never committed). Required:
-   `SESSION_SECRET`, `PUBLIC_BASE_URL` (the service's own URL), `SITE_BASE_URL`, `NOTIFY_EMAIL`, `ADMIN_TOKEN`,
-   `JOBS_TOKEN`. Needed in practice: `DATABASE_URL`, `ANTHROPIC_API_KEY`, `ALLOWED_ORIGINS` (comma-separated origins that
-   includes the site origin), the `SMTP_*` variables and `MAIL_FROM`. Optional: `INTERVIEW_MODEL`, `MAP_MODEL`, `PARTNERS`,
-   `AUDITS_PER_EMAIL`, `MAX_QUESTIONS` and the budgets (`AUDIT_CALL_BUDGET`, `AUDIT_TOKEN_BUDGET`,
-   `MAP_CALL_BUDGET`, `MAP_TOKEN_BUDGET`, `DAILY_TOKEN_BUDGET`).
+3. Fill in the variables `render.yaml` lists (see the table above; Render generates `SESSION_SECRET`,
+   `ADMIN_TOKEN` and `JOBS_TOKEN` for a new service). Leave `PARTNERS`, `SMTP_USER` and `SMTP_PASSWORD` empty
+   if not needed. The other optional variables need not exist at all; if you add one, an empty value means
+   "default". If the deploy fails, the log lists every variable to fix.
 4. Turn on the daily cleanup. `.github/workflows/cleanup.yml` calls `POST /jobs/cleanup` every day (and on demand
    from the Actions tab). In the GitHub repository settings add two repository secrets: `AUDIT_API_URL` (the
    service URL, no trailing slash) and `JOBS_TOKEN` (the same value as on Render). Until both are set the workflow
@@ -76,10 +96,14 @@ build it once with `docker build -t audit .` before the first deploy).
    (and their report links) after 12 months, as the page promises.
 5. Check `GET /health` returns `{"ok":true}`.
 6. Check the client address once on the live service. The per-network limits (codes and audits) use the
-   **rightmost** `X-Forwarded-For` entry, because Render's proxy appends the real client address there and
-   anything to its left is written by the client. Send a request with a made-up `X-Forwarded-For: 1.2.3.4` and
-   confirm (for example with a temporary log line) that the address used is your own, not `1.2.3.4`. If Render
-   ever sits behind another proxy (such as Cloudflare), the rightmost entry is that proxy and the rule must change.
+   `X-Forwarded-For` entry `PROXY_HOPS` places from the right (default 1, the rightmost): each proxy appends the
+   address it saw, and anything further left is written by the client. Find your own address (for example on
+   a "what is my IP" page), then run
+
+       curl -s https://<service>/admin/client-ip -H "X-Admin-Token: <ADMIN_TOKEN>" -H "X-Forwarded-For: 1.2.3.4"
+
+   `chosen` must be your own address. If it is a proxy address instead, look at `x_forwarded_for`: count
+   from the right to your address and set `PROXY_HOPS` to that number. It must never be `1.2.3.4`.
 
 ## Site hand-off
 

@@ -244,14 +244,15 @@ def test_at_most_five_comparisons_per_code(store, mailer, settings, monkeypatch)
 
 def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
     import smtplib
+    import ssl
 
     from audit.mailer import SmtpMailer
 
     made = []
 
     class FakeSmtp:
-        def __init__(self, kind):
-            self.kind, self.calls = kind, []
+        def __init__(self, kind, context=None):
+            self.kind, self.calls, self.context = kind, [], context
             made.append(self)
 
         def __enter__(self):
@@ -260,8 +261,9 @@ def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
         def __exit__(self, *a):
             return False
 
-        def starttls(self):
+        def starttls(self, context=None):
             self.calls.append("starttls")
+            self.context = context
 
         def login(self, u, p):
             self.calls.append(("login", u, p))
@@ -269,13 +271,15 @@ def test_smtp_ssl_on_465_and_starttls_on_587(settings, monkeypatch):
         def send_message(self, msg):
             self.calls.append("send")
 
-    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: FakeSmtp("ssl"))
+    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: FakeSmtp("ssl", k.get("context")))
     monkeypatch.setattr(smtplib, "SMTP", lambda *a, **k: FakeSmtp("plain"))
     base = dict(smtp_host="h", smtp_user="u", smtp_password="p", mail_from="f@x.it")
     SmtpMailer(settings.model_copy(update=dict(smtp_port=465, **base))).send(to="a@x.it", subject="s", text="t")
     SmtpMailer(settings.model_copy(update=dict(smtp_port=587, **base))).send(to="a@x.it", subject="s", text="t")
     assert (made[0].kind, made[0].calls) == ("ssl", [("login", "u", "p"), "send"])
     assert (made[1].kind, made[1].calls) == ("plain", ["starttls", ("login", "u", "p"), "send"])
+    for server in made:  # the certificate and the host name are verified on both ports
+        assert server.context.verify_mode == ssl.CERT_REQUIRED and server.context.check_hostname
 
 
 def test_disposable_list_is_clean_and_not_tiny():
