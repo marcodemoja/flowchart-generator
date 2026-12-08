@@ -113,13 +113,15 @@
   function mountMapView(container, map) {
     container.textContent = '';
     let mode = 'after';
+    const ai = R.usesAI(map);  // without AI the switch and the caption say "after the work"
+    const anyAiHelp = (map.steps || []).some(R.hasAiHelp);
     const bar = el('div', 'audit-scene-bar');
     const group = el('div', 'audit-switch');
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', S.mode_label);
     const buttons = {};
     ['today', 'after'].forEach((m) => {
-      const b = el('button', 'audit-switch-btn', S['mode_' + m]);
+      const b = el('button', 'audit-switch-btn', m === 'after' && !ai ? S.mode_after_no_ai : S['mode_' + m]);
       b.type = 'button';
       b.setAttribute('data-mode', m);
       b.addEventListener('click', () => setMode(m));
@@ -148,7 +150,7 @@
     function setMode(m) {
       mode = m;
       Object.keys(buttons).forEach((k) => buttons[k].setAttribute('aria-pressed', String(k === m)));
-      caption.textContent = S['caption_' + m];
+      caption.textContent = m === 'after' && !ai ? S.caption_after_no_ai : S['caption_' + m];
       legend.textContent = '';
       const kinds = new Set((map.steps || []).map((s) => stepKind(s, m)));
       KIND_ORDER.filter((k) => kinds.has(k)).forEach((k) => {
@@ -159,6 +161,14 @@
         li.append(shape, document.createTextNode(k === 'verify' ? S.to_verify : S['role_' + k]));
         legend.appendChild(li);
       });
+      if (m === 'after' && anyAiHelp) {  // the small diamond on a step where AI helps without leading
+        const li = el('li');
+        li.setAttribute('data-role', 'aihelp');
+        const shape = el('span', 'audit-shape');
+        shape.setAttribute('aria-hidden', 'true');
+        li.append(shape, document.createTextNode(S.legend_ai_help));
+        legend.appendChild(li);
+      }
       if (scene) scene.setMode(m);
       else if (view === 'svg') drawSvg(stage, map, m);
     }
@@ -174,7 +184,8 @@
         if (dead || current !== screenAtMount) return;
         if (!AS.canRender3D()) { useSvg(); return; }
         try {
-          scene = AS.mountScene(stage, map, { mode, strings: S });
+          scene = AS.mountScene(stage, map, { mode, strings: S, aiHelp: R.hasAiHelp,
+            help: (step) => [R.aiHelpLabel(step, S), R.checkLabel(step, S)].filter(Boolean).join(' · ') });
           view = '3d';
           container.setAttribute('data-view', view);
         } catch (e) {
@@ -270,6 +281,11 @@
       }
       const g = svgEl('g', { 'data-row': row, 'data-step': s.id, 'data-role': stepKind(s, mode) });
       g.appendChild(svgShape(stepKind(s, mode), cx, cy));
+      if (mode === 'after' && R.hasAiHelp(s)) {  // same mark as report._ai_mark
+        const x = cx + SR + 4, y = cy - SR - 4, d = 9;
+        g.appendChild(svgEl('polygon', { 'data-ai-help': '1', fill: SVG_COLOURS.ai,
+          points: `${x},${y - d} ${x + d},${y} ${x},${y + d} ${x - d},${y}` }));
+      }
       g.appendChild(svgEl('text', { x: cx, y: cy + 8, 'text-anchor': 'middle', 'font-size': NUM_FONT, fill: '#FFFFFF',
         'font-family': 'Helvetica, Arial, sans-serif' }, i + 1));
       wrap(s.title, LABEL_WRAP, 3).forEach((line, k) => {
@@ -593,6 +609,32 @@
         row.appendChild(label);
         fs.appendChild(row);
       });
+      // The page adds its own "something else", with a field to say what: a bare "something else"
+      // tells the interview nothing.
+      const row = document.createElement('div');
+      row.className = 'audit-check audit-other';
+      const other = document.createElement('input');
+      other.type = 'radio';
+      other.name = 'answer';
+      other.id = id + '-other';
+      other.value = '';
+      other.setAttribute('data-other', '');
+      const otherLabel = document.createElement('label');
+      otherLabel.htmlFor = other.id;
+      otherLabel.textContent = S.choice_other;
+      const text = document.createElement('input');
+      text.type = 'text';
+      text.maxLength = 300;
+      text.hidden = true;
+      text.setAttribute('data-other-text', '');
+      text.setAttribute('aria-label', S.choice_other_label);
+      text.placeholder = S.choice_other_label;
+      row.append(other, otherLabel, text);
+      fs.appendChild(row);
+      fs.addEventListener('change', () => {
+        text.hidden = !other.checked;
+        if (other.checked) text.focus();
+      });
       box.appendChild(fs);
     } else {
       const field = document.createElement('div');
@@ -632,6 +674,7 @@
   function readAnswer(f) {
     if (currentQuestion && currentQuestion.input === 'choice') {
       const checked = $('input[name="answer"]:checked', f);
+      if (checked && checked.hasAttribute('data-other')) return $('[data-other-text]', f).value.trim();
       return checked ? checked.value : '';
     }
     const input = $('[name="answer"]', f);
@@ -665,7 +708,8 @@
     }
     const answer = readAnswer(f);
     if (!answer) {
-      const first = $('[name="answer"]', f);
+      const otherText = $('[data-other-text]', f);
+      const first = otherText && !otherText.hidden ? otherText : $('[name="answer"]', f);
       return invalid(f, first, S.need_answer);
     }
     sendAnswer(answer);

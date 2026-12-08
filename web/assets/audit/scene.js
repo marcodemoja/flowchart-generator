@@ -107,8 +107,11 @@ function build(container, map, opts, narrow) {
   panel.hidden = true;
   const pTitle = el('p', 'audit-scene-panel-title');
   const pRole = el('p', 'audit-scene-panel-role');
+  const pHelp = el('p', 'audit-scene-panel-help');   // AI help and check, after mode only
   const pReason = el('p', 'audit-scene-panel-reason');
-  panel.append(pTitle, pRole, pReason);
+  panel.append(pTitle, pRole, pHelp, pReason);
+  const aiHelp = steps.map((s) => !!(opts && opts.aiHelp && opts.aiHelp(s)));
+  const helpText = (i) => (mode === 'after' && opts && opts.help ? opts.help(steps[i]) || '' : '');
   const keys = el('ul', 'audit-scene-keys');
   if (S.scene_keys_label) keys.setAttribute('aria-label', S.scene_keys_label);
   const keyButtons = steps.map((s, i) => {
@@ -126,6 +129,11 @@ function build(container, map, opts, narrow) {
     badges.appendChild(b);
     return b;
   });
+  // A small AI-coloured diamond beside the number of a step where AI helps without leading it.
+  function markBadges() {
+    badgeEls.forEach((b, i) => b.classList.toggle('has-ai', mode === 'after' && aiHelp[i]));
+  }
+  markBadges();
   stage.append(canvas, badges, panel);
   container.append(stage, keys);
 
@@ -304,6 +312,8 @@ function build(container, map, opts, narrow) {
     const shape = el('span', 'audit-shape');
     shape.setAttribute('aria-hidden', 'true');
     pRole.append(shape, document.createTextNode(roleText(open) || ''));
+    pHelp.textContent = helpText(open);
+    pHelp.hidden = !pHelp.textContent;
     pReason.textContent = steps[open].reason || '';
     pReason.hidden = !steps[open].reason;
     placePanel();
@@ -519,6 +529,7 @@ function build(container, map, opts, narrow) {
         frameFor(mode);
         fit(true);
       }
+      markBadges();
       fillPanel();
       schedule();
     },

@@ -171,3 +171,13 @@ body.audit .btn.lang{min-width:44px;padding:10px 14px}
 .audit-scene-keys:focus-within{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:4;border:1px solid var(--line);
   border-radius:14px;background:var(--bg);box-shadow:0 8px 30px rgba(0,0,0,.4)}
 body.audit details.audit-more{border:0;padding:0;background:none}
+/* AI helps at a step without leading it: a small diamond by the step number, and in the legend */
+.audit-scene-badge.has-ai::after{content:"";display:inline-block;width:8px;height:8px;margin-left:6px;background:var(--ai);transform:rotate(45deg)}
+.audit-legend li[data-role=aihelp]{--k:var(--ai)}
+.audit-legend li[data-role=aihelp] .audit-shape{transform:rotate(45deg) scale(.6);background:var(--ai)}
+.audit-scene-panel-help{font-size:14px}
+/* a map with no AI step says so under the main finding */
+.audit-no-ai{margin:12px 0 0;color:var(--sw)}
+/* "something else" in a choice question: the field shows when it is chosen */
+.audit-other{flex-wrap:wrap}
+.audit-other input[type=text]{flex-basis:100%;margin-top:8px}

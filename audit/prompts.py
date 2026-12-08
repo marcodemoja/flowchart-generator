@@ -69,7 +69,8 @@ that an estimate is fine. Never suggest a number yourself.
 - Choose the input control:
   - "number" when the answer is a single quantity;
   - "choice" when the realistic answers fit 2 to 5 short options; write the options in the visitor's \
-language, mutually exclusive, each at most 5 words, and make one of them a way to say "something else";
+language, mutually exclusive, each at most 5 words. Do not write an option that means "something else" or \
+"other": the page adds its own, with a field to say what;
   - "text" otherwise.
 - Set "fact" to "{fact}".
 

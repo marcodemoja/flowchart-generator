@@ -91,7 +91,7 @@ def test_hours_shown_as_range_cautious_to_expected(settings):
     html = html_for(m, f, settings)
     high, low = round(n.hours_after_cautious), round(n.hours_after_expected)
     assert high >= low
-    assert escape(t("it", "n_hours_after", high=high, low=low)) in html
+    assert escape(t("it", "n_hours_after", high=high, low=low, after=t("it", "after_with_ai"))) in html
     assert t("it", "n_hours_today", n=round(n.hours_today)) in html
     assert escape(t("it", "expected_after_monitoring")) in html
     assert t("it", "n_cases_month", n=round(n.cases_per_month)) in html
@@ -137,7 +137,9 @@ def test_svg_has_one_shape_per_step():
     svg = map_svg(m)
     roles = [s.role.main if s.role else None for s in steps]
     assert svg.count("<rect") - 1 == roles.count("rules")  # one background rect
-    assert svg.count("<polygon") == roles.count("ai")
+    helped = [s for s in steps if s.role and s.role.main != "ai" and s.role.also.startswith("ai_")]
+    assert svg.count("data-ai-help") == len(helped) == 1  # the approval step: AI prepares the material
+    assert svg.count("<polygon") == roles.count("ai") + len(helped)
     assert svg.count("<circle") == roles.count("person") + 1
     assert svg.count("stroke-dasharray") == 1
     assert 'role="img"' in svg and '<title id="map-title">' in svg and "#0C1626" in svg
@@ -304,3 +306,33 @@ def test_report_without_systems_has_no_systems_block(settings):
     m.build.systems = []
     html = html_for(m, f, settings)
     assert 'class="systems"' not in html and t("it", "build_systems_intro") not in html
+
+
+# --- maps with no AI step -----------------------------------------------------------------------------
+
+def rules_only():
+    return [step("s1", 6, "Look up prices"), step("s2", 5, "Work out the total"), step("s3", 4, "File the order")]
+
+
+def test_uses_ai_is_true_when_ai_leads_or_helps():
+    from audit.report import uses_ai
+    assert uses_ai(make()[0])
+    assert not uses_ai(make(steps=rules_only())[0])
+    assert uses_ai(make(steps=rules_only() + [step("s4", 3, "Approve", authority=True)])[0])  # AI prepares
+    assert uses_ai(make(steps=rules_only() + [step("s4", 3, "Enter", criteria="rules_with_exceptions")])[0])
+    assert not uses_ai(make(steps=rules_only() + [step("s4", 3, "V", to_verify=True)])[0])
+
+
+@pytest.mark.parametrize("lang", ["it", "en"])
+def test_report_for_a_map_without_ai_says_so_and_never_says_with_ai(settings, lang):
+    m, f = make(steps=rules_only(), lang=lang)
+    html = html_for(m, f, settings)
+    assert str(escape(t(lang, "no_ai_note"))) in html
+    assert str(escape(t(lang, "after_no_ai"))) + ":" in html
+    assert str(escape(t(lang, "after_with_ai"))) + ":" not in html
+    assert str(escape(t(lang, "expected_after_monitoring"))) not in html
+
+
+def test_report_for_a_map_with_ai_has_no_such_note(settings):
+    m, f = make()
+    assert str(escape(t("it", "no_ai_note"))) not in html_for(m, f, settings)

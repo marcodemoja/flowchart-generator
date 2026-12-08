@@ -639,8 +639,12 @@ test('example map canvas is present on the start page and the today/after switch
   const today = example.getByRole('button', { name: 'Oggi', exact: true });
   const after = example.getByRole('button', { name: "Con l'AI", exact: true });
   assert.equal(await after.getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(await legendLabels(example), ['Regole software', 'AI', 'Persona']);
+  assert.deepEqual(await legendLabels(example), ['Regole software', 'AI', 'Persona', "Con aiuto dell'AI"]);
+  // step 4 is a person with material prepared by AI: its number carries the AI mark, in "after" only
+  const marked = () => example.locator('.audit-scene-badge').evaluateAll((bs) => bs.map((b) => b.classList.contains('has-ai')));
+  assert.deepEqual(await marked(), [false, false, false, true, false, false]);
   await today.click();
+  assert.deepEqual(await marked(), [false, false, false, false, false, false]);
   assert.equal(await today.getAttribute('aria-pressed'), 'true');
   assert.equal(await after.getAttribute('aria-pressed'), 'false');
   assert.deepEqual(await legendLabels(example), ['Persona']);
@@ -661,6 +665,8 @@ test('example map canvas is present on the start page and the today/after switch
   assert.equal(await panel.locator('.audit-scene-panel-title').textContent(), 'Leggere la richiesta e copiare i dati');
   assert.equal(await panel.locator('.audit-scene-panel-role').textContent(), 'AI');
   assert.equal(await panel.locator('.audit-scene-panel-role').getAttribute('data-role'), 'ai');
+  assert.equal(await panel.locator('.audit-scene-panel-help').textContent(),
+    'Le regole software verificano il risultato · Revisione umana dei casi incerti');
   assert.equal(await key.getAttribute('aria-controls'), await panel.getAttribute('id'));
   // one row: the panel sits under the row (below the step numbers), inside the screen, not over its node
   const badges = example.locator('.audit-scene-badge');
@@ -700,7 +706,7 @@ test('example map canvas is present on the start page and the today/after switch
   const mapScene = page.locator('[data-screen="map"] [data-scene]');
   await mapScene.locator('canvas').waitFor();
   assert.equal(await page.locator('[data-example-scene] canvas').count(), 0);
-  assert.deepEqual(await legendLabels(mapScene), ['Regole software', 'AI', 'Persona', 'Da verificare']);
+  assert.deepEqual(await legendLabels(mapScene), ['Regole software', 'AI', 'Persona', 'Da verificare', "Con aiuto dell'AI"]);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -720,7 +726,8 @@ test('with reduced motion the canvas is absent and the list is present', async (
   assert.equal(await page.locator('[data-example-list] ol.audit-steps > li').count(), 6);
   const roles = () => example.locator('svg g[data-step]').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-role')));
   assert.deepEqual(await roles(), ['ai', 'rules', 'rules', 'person', 'rules', 'rules']);
-  assert.equal(await example.locator('svg polygon').count(), 1);
+  assert.equal(await example.locator('svg polygon').count(), 2);  // the AI step and the AI mark on step 4
+  assert.equal(await example.locator('svg g[data-step="s4"] polygon[data-ai-help]').count(), 1);
   await example.getByRole('button', { name: 'Oggi', exact: true }).click();
   assert.deepEqual(await roles(), ['person', 'person', 'person', 'person', 'person', 'person']);
   assert.equal(await example.locator('svg polygon').count(), 0);
@@ -854,5 +861,99 @@ test('"Ricomincia" after an insufficient map goes to the process screen and keep
   await page.getByRole('heading', { level: 1, name: 'Quale processo vuoi analizzare?' }).waitFor();
   assert.equal(await page.getByLabel('Descrivi il processo').inputValue(), '');
   assert.equal(await page.evaluate(() => sessionStorage.getItem('audit.token')), 'tok-1');
+  await context.close();
+});
+
+// --- a map with no AI step, the systems to connect, "something else" in a choice -----------------
+
+function noAiMap() {
+  const m = makeMap();
+  m.steps = [
+    { ...m.steps[1], id: 's1', title: 'Cercare il cliente' },
+    { ...m.steps[1], id: 's2', title: 'Calcolare il prezzo' },
+    { ...m.steps[3], id: 's3' },
+  ];
+  m.build = { points: 6, size: 'small', buy_step_ids: [], build_step_ids: ['s1', 's2'],
+    systems: [{ name: 'Danea', connection: 'documented' }, { name: 'gestionale', connection: 'unknown' },
+      { name: 'Vecchio <b>', connection: 'files' }] };
+  return m;
+}
+
+async function openMap(page, map) {
+  await mockApi(page, { map, routes: {
+    'GET /audits/a1': (body, st) => [200, { status: 'done', question: null, map: st.mapData }],
+  } });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await page.evaluate(() => {
+    sessionStorage.setItem('audit.token', 'tok-1');
+    sessionStorage.setItem('audit.id', 'a1');
+  });
+  await page.reload();
+  const scene = page.locator('[data-screen="map"] [data-scene]');
+  await scene.locator('svg.audit-map-svg').waitFor();
+  return scene;
+}
+
+test('a map with no AI step says "after the work", explains it, and lists the systems to connect', async () => {
+  const context = await browser.newContext({ ...PHONE, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const scene = await openMap(page, noAiMap());
+  const screen = page.locator('[data-screen="map"]');
+  assert.equal(await scene.getByRole('button', { name: "Con l'AI", exact: true }).count(), 0);
+  const after = scene.getByRole('button', { name: "Dopo l'intervento", exact: true });
+  assert.equal(await after.getAttribute('aria-pressed'), 'true');
+  assert.match(await scene.locator('.audit-scene-caption').textContent(), /^Dopo l'intervento ogni passaggio va a regole software o a una persona/);
+  assert.deepEqual(await legendLabels(scene), ['Regole software', 'Da verificare']);
+  assert.match(await screen.locator('.audit-no-ai').textContent(), /^Nei passaggi valutati qui non serve l'AI/);
+  const text = await screen.textContent();
+  assert.equal(text.includes("Con l'AI"), false, 'nothing on the result says "Con l\'AI"');
+  assert.ok(text.includes("Dopo l'intervento se ne occupa"));
+  assert.ok(text.includes("Dopo l'intervento: "));
+  assert.equal(text.includes('{after}'), false);
+  assert.deepEqual(await screen.locator('.audit-systems li').allTextContents(), [
+    'Danea: risulta disponibile un collegamento per programmi esterni, da confermare sulla tua versione.',
+    'gestionale: come collegarsi si verifica insieme.',
+    'Vecchio <b>: di solito scambia i dati tramite file da importare ed esportare, da confermare sulla tua versione.',
+  ]);
+  await page.screenshot({ path: '/tmp/audit-no-ai-phone.png', fullPage: true });
+  await context.close();
+});
+
+test('a map with AI keeps "Con l\'AI" and a stored map without a systems list shows no list', async () => {
+  const context = await browser.newContext({ ...PHONE, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const scene = await openMap(page, makeMap());
+  const screen = page.locator('[data-screen="map"]');
+  assert.equal(await scene.getByRole('button', { name: "Con l'AI", exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await screen.locator('.audit-no-ai').count(), 0);
+  assert.equal(await screen.locator('.audit-systems').count(), 0);
+  assert.ok((await screen.textContent()).includes("Con l'AI: "));
+  await context.close();
+});
+
+test('a choice question has "Altro" with a field, and sends what the visitor wrote', async () => {
+  const context = await browser.newContext(PHONE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const api = await mockApi(page, { questions: [QUESTIONS[2], QUESTIONS[0]] });
+  await page.goto(`${base}/it/dove-serve-ai/`);
+  await startAudit(page);
+  await page.getByText('Domanda 1', { exact: true }).waitFor();
+  const field = page.getByLabel('Scrivi la tua risposta');
+  assert.equal(await field.isVisible(), false);
+  assert.equal(await page.getByRole('radio').count(), 4);
+  await page.getByLabel('Altro', { exact: true }).check();
+  await field.waitFor();
+  await page.getByRole('button', { name: 'Avanti' }).click();   // chosen but empty: asks for an answer
+  await page.getByText('Scrivi una risposta, oppure scegli «Non lo so».').waitFor();
+  assert.equal(api.calls.filter((c) => c.key === 'POST /audits/a1/answers').length, 0);
+  await field.fill('  Cercare il cliente nel gestionale ');
+  await page.screenshot({ path: '/tmp/audit-choice-other-phone.png', fullPage: true });
+  await page.getByRole('button', { name: 'Avanti' }).click();
+  await page.getByText('Domanda 2', { exact: true }).waitFor();
+  const answers = api.calls.filter((c) => c.key === 'POST /audits/a1/answers').map((c) => c.body.answer);
+  assert.deepEqual(answers, ['Cercare il cliente nel gestionale']);
   await context.close();
 });
